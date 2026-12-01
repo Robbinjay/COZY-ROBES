@@ -35,16 +35,28 @@ function ConfirmationContent() {
       transition={{ duration: 0.6 }}
       className="max-w-4xl mx-auto space-y-12 pb-20"
     >
-      {/* Success Header */}
+      {/* Success / Pending Header */}
       <div className="text-center space-y-6 pt-8">
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-green-50 border border-green-100">
-          <CheckCircle2 className="w-10 h-10 text-[#3C6E47]" />
+        <div className={`inline-flex items-center justify-center w-20 h-20 rounded-full border ${order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? 'bg-amber-50 border-amber-200' : 'bg-green-50 border-green-100'}`}>
+          {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? (
+            <AlertCircle className="w-10 h-10 text-amber-600" />
+          ) : (
+            <CheckCircle2 className="w-10 h-10 text-[#3C6E47]" />
+          )}
         </div>
         <div className="space-y-2">
-          <p className="text-[10px] font-bold text-[#8C6A54] uppercase tracking-[0.3em]">Thank You for Your Order</p>
-          <h1 className="text-3xl sm:text-4xl font-serif font-bold text-[#2B2623]">Order Confirmed</h1>
+          <p className="text-[10px] font-bold text-[#8C6A54] uppercase tracking-[0.3em]">
+            {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? 'Payment Pending' : 'Thank You for Your Order'}
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-serif font-bold text-[#2B2623]">
+            {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? 'Awaiting Crypto Confirmation' : 'Order Confirmed'}
+          </h1>
           <p className="text-sm text-[#736B63] max-w-sm mx-auto">
-            A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span>
+            {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? (
+              <>Your order is saved as pending. A confirmation email will be sent to <span className="font-bold text-[#2B2623]">{order.email}</span> as soon as on-chain payment confirms.</>
+            ) : (
+              <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span></>
+            )}
           </p>
         </div>
       </div>

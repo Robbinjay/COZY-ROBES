@@ -27,7 +27,12 @@ interface StoreContextType {
   resetConfig: () => void;
 
   orders: Order[];
-  createOrder: (orderData: Omit<Order, 'id' | 'date' | 'status'>, orderId?: string) => Order;
+  createOrder: (
+    orderData: Omit<Order, 'id' | 'date' | 'status'>,
+    orderId?: string,
+    options?: { clearCartAfter?: boolean }
+  ) => Order;
+  finalizeLocalOrder: (orderId: string, txnId?: string) => void;
   findOrder: (orderId: string, email: string) => Order | undefined;
   lookupOrder: (orderId: string, email?: string) => Order | undefined;
   updateOrderStatus: (orderId: string, status: Order['status']) => void;
@@ -352,10 +357,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const createOrder = (orderData: Omit<Order, 'id' | 'date' | 'status'>, orderId?: string): Order => {
+  const createOrder = (
+    orderData: Omit<Order, 'id' | 'date' | 'status'>,
+    orderId?: string,
+    options?: { clearCartAfter?: boolean }
+  ): Order => {
+    const newId = orderId || `CCR-${Math.floor(100000 + Math.random() * 900000)}`;
     const newOrder: Order = {
       ...orderData,
-      id: orderId || `CCR-${Math.floor(100000 + Math.random() * 900000)}`,
+      id: newId,
       date: new Date().toISOString().split('T')[0],
       status: 'Order Placed',
       carrier: 'Royal Mail',
@@ -365,9 +375,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         year: 'numeric',
       }),
     };
-    setOrders((prev) => [newOrder, ...prev]);
-    clearCart();
+    setOrders((prev) => {
+      const filtered = prev.filter((o) => o.id !== newId);
+      return [newOrder, ...filtered];
+    });
+    if (options?.clearCartAfter !== false) {
+      clearCart();
+    }
     return newOrder;
+  };
+
+  const finalizeLocalOrder = (orderId: string, txnId?: string) => {
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              paymentStatus: 'paid',
+              orderFinalized: true,
+              txnId: txnId || o.txnId,
+              status: 'Order Placed',
+            }
+          : o
+      )
+    );
+    clearCart();
   };
 
   const findOrder = (orderId: string, email: string): Order | undefined => {
@@ -524,6 +556,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         resetConfig,
         orders,
         createOrder,
+        finalizeLocalOrder,
         findOrder,
         lookupOrder,
         updateOrderStatus,

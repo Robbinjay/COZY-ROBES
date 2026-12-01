@@ -131,6 +131,10 @@ export interface Order {
   tax: number;
   total: number;
   status: 'Order Placed' | 'Processing' | 'Shipped' | 'Out for Delivery' | 'Delivered';
+  paymentMethod?: string;
+  paymentStatus?: 'pending_payment' | 'paid' | 'failed';
+  orderFinalized?: boolean;
+  txnId?: string;
   trackingNumber?: string;
   carrier?: string;
   estimatedDelivery?: string;

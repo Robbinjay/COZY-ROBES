@@ -1,58 +1,90 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { escapeHtml } from '@/lib/order-emails';
 
 export async function POST(req: Request) {
   try {
     const data = await req.json();
-    const { 
+    const {
       orderId,
-      customerInfo, 
-      shippingMethod, 
-      paymentMethod, 
-      cart, 
-      cartSubtotal, 
+      customerInfo,
+      shippingMethod,
+      paymentMethod,
+      paymentStatus,
+      cart,
+      cartSubtotal,
       discount,
-      shippingCost, 
-      orderTotal 
+      shippingCost,
+      orderTotal,
     } = data;
 
-    // We expect standard ZOHO_EMAIL and ZOHO_PASSWORD env variables
+    // Safeguard: Crypto orders must NEVER send Zoho Mail before on-chain payment confirmation
+    const methodLabel = String(paymentMethod?.label || '');
+    const isCrypto =
+      paymentMethod?.type === 'crypto' ||
+      methodLabel.toLowerCase().includes('crypto') ||
+      methodLabel.toLowerCase().includes('payerurl');
+
+    if (isCrypto && paymentStatus !== 'paid') {
+      return NextResponse.json({
+        success: true,
+        emailSkipped: true,
+        message: 'Crypto order pending on-chain payment. Zoho email deferred until confirmed.',
+      });
+    }
+
+    const smtpHost = process.env.ZOHO_SMTP_HOST || 'smtp.zoho.com';
+    const smtpPort = Number(process.env.ZOHO_SMTP_PORT) || 465;
+
     const transporter = nodemailer.createTransport({
-      host: 'smtp.zoho.com',
-      port: 465,
-      secure: true, // use SSL
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
       auth: {
         user: process.env.ZOHO_EMAIL || 'test@example.com',
         pass: process.env.ZOHO_PASSWORD || 'password',
       },
     });
 
-    const itemsListHtml = cart.map((item: any) => 
-      `<li>${item.quantity}x ${item.name} (${item.color}, ${item.size}) - £${(item.price * item.quantity).toFixed(2)}</li>`
-    ).join('');
+    const itemsListHtml = (cart || [])
+      .map(
+        (item: any) =>
+          `<li>${Number(item.quantity) || 1}x ${escapeHtml(item.name)} (${escapeHtml(item.color)}, ${escapeHtml(item.size)}) - &pound;${((Number(item.price) || 0) * (Number(item.quantity) || 1)).toFixed(2)}</li>`
+      )
+      .join('');
+
+    const safeOrderId = escapeHtml(orderId || 'N/A');
+    const safeFirst = escapeHtml(customerInfo?.firstName);
+    const safeLast = escapeHtml(customerInfo?.lastName);
+    const safeEmail = escapeHtml(customerInfo?.email);
+    const safePhone = escapeHtml(customerInfo?.phone);
+    const safeAddress = escapeHtml(customerInfo?.address);
+    const safeCity = escapeHtml(customerInfo?.city);
+    const safePostcode = escapeHtml(customerInfo?.postcode);
+    const safeCountry = escapeHtml(customerInfo?.country);
+    const safeShippingLabel = escapeHtml(shippingMethod?.label);
+    const safePaymentLabel = escapeHtml(paymentMethod?.label);
 
     const customerHtml = `
       <h3>Order Details</h3>
-      <p><strong>Order Number:</strong> ${orderId || 'N/A'}</p>
-      <p><strong>Name:</strong> ${customerInfo.firstName} ${customerInfo.lastName}</p>
-      <p><strong>Email:</strong> ${customerInfo.email}</p>
-      <p><strong>Phone:</strong> ${customerInfo.phone}</p>
-      <p><strong>Address:</strong> ${customerInfo.address}, ${customerInfo.city}, ${customerInfo.postcode}, ${customerInfo.country}</p>
+      <p><strong>Order Number:</strong> ${safeOrderId}</p>
+      <p><strong>Name:</strong> ${safeFirst} ${safeLast}</p>
+      <p><strong>Email:</strong> ${safeEmail}</p>
+      <p><strong>Phone:</strong> ${safePhone}</p>
+      <p><strong>Address:</strong> ${safeAddress}, ${safeCity}, ${safePostcode}, ${safeCountry}</p>
       
       <h3>Order Summary</h3>
       <ul>${itemsListHtml}</ul>
-      <p><strong>Subtotal:</strong> £${cartSubtotal.toFixed(2)}</p>
-      ${discount && discount > 0 ? `<p><strong>Christmas Discount (COZY-CHRISTMAS):</strong> -£${discount.toFixed(2)}</p>` : ''}
-      <p><strong>Shipping (${shippingMethod.label}):</strong> £${shippingCost.toFixed(2)}</p>
-      <p><strong>Total:</strong> £${orderTotal.toFixed(2)}</p>
+      <p><strong>Subtotal:</strong> &pound;${Number(cartSubtotal || 0).toFixed(2)}</p>
+      ${discount && discount > 0 ? `<p><strong>Christmas Discount (COZY-CHRISTMAS):</strong> -&pound;${Number(discount).toFixed(2)}</p>` : ''}
+      <p><strong>Shipping (${safeShippingLabel}):</strong> &pound;${Number(shippingCost || 0).toFixed(2)}</p>
+      <p><strong>Total:</strong> &pound;${Number(orderTotal || 0).toFixed(2)}</p>
       
       <h3>Payment Method</h3>
-      <p>${paymentMethod.label}</p>
+      <p>${safePaymentLabel}</p>
     `;
 
-    // Only attempt to send emails if credentials exist, otherwise mock success to avoid blocking checkout in dev
     if (process.env.ZOHO_EMAIL && process.env.ZOHO_PASSWORD) {
-      // 1. Email to Admin
       const adminEmail = process.env.ADMIN_EMAIL || process.env.ZOHO_EMAIL;
       await transporter.sendMail({
         from: `"CozyCorobes Store" <${process.env.ZOHO_EMAIL}>`,
@@ -62,15 +94,14 @@ export async function POST(req: Request) {
         html: `<h2>New Order Received!</h2>${customerHtml}`,
       });
 
-      // 2. Email to Customer
       await transporter.sendMail({
         from: `"CozyCorobes" <${process.env.ZOHO_EMAIL}>`,
         to: customerInfo.email,
         subject: `Order Confirmation #${orderId || ''} - CozyCorobes`,
         html: `<h2>Thank you for your order!</h2>
-               <p>Hi ${customerInfo.firstName}, we have received your order <strong>#${orderId || ''}</strong> and are getting it ready for shipment.</p>
+               <p>Hi ${safeFirst}, we have received your order <strong>#${safeOrderId}</strong> and are getting it ready for shipment.</p>
                ${customerHtml}
-               <p>Our team will contact you shortly with instructions to complete your payment via ${paymentMethod.label}.</p>`,
+               <p>Our team will contact you shortly with instructions to complete your payment via ${safePaymentLabel}.</p>`,
       });
     } else {
       console.log('Skipping email dispatch: Zoho credentials not found in environment.');

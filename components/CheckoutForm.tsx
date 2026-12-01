@@ -1,17 +1,50 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Image from 'next/image';
 import { useStore } from '@/lib/store-context';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { formatPrice, getWhatsAppCartOrderUrl, WHATSAPP_PHONE_DISPLAY } from '@/lib/utils';
-import { ShoppingBag, MapPin, CreditCard, Lock, ShieldCheck, Landmark, Coins, MessageCircle, Sparkles, Truck, Loader2, AlertCircle } from 'lucide-react';
+import {
+  ShoppingBag,
+  MapPin,
+  CreditCard,
+  Lock,
+  ShieldCheck,
+  Landmark,
+  Coins,
+  MessageCircle,
+  Sparkles,
+  Truck,
+  Loader2,
+  AlertCircle,
+  Copy,
+  Check,
+  Clock,
+  RefreshCw,
+} from 'lucide-react';
+import QRCode from 'qrcode';
 
 type PaymentMethod = 'bank_transfer' | 'crypto' | 'bach_card';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
+type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
+
+interface CryptoSessionData {
+  orderNumber: string;
+  txn_id: string;
+  deposit_address: string;
+  coin_amount: string;
+  coin_symbol: string;
+  network: string;
+  expires_at: string;
+  fiat_total: number;
+  sandbox?: boolean;
+}
+
+const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
 
 function CheckoutContent() {
-  const { cart, cartSubtotal, createOrder } = useStore();
+  const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -22,9 +55,11 @@ function CheckoutContent() {
   const [isVerifyingBach, setIsVerifyingBach] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(
-    paymentStatus === 'cancelled' ? 'Card payment was cancelled. You may retry or select another payment method below.' : null
+    paymentStatus === 'cancelled'
+      ? 'Payment was cancelled. You may retry or select another payment method below.'
+      : null
   );
-  
+
   const [formData, setFormData] = useState({
     email: '',
     firstName: '',
@@ -37,6 +72,16 @@ function CheckoutContent() {
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bach_card');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
+  const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
+
+  // Native Inline Crypto Payment Terminal State
+  const [cryptoSession, setCryptoSession] = useState<CryptoSessionData | null>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
+  const [copiedAddress, setCopiedAddress] = useState(false);
+  const [copiedAmount, setCopiedAmount] = useState(false);
+  const [timeLeft, setTimeLeft] = useState<number>(20 * 60);
+  const [isCheckingCryptoStatus, setIsCheckingCryptoStatus] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
 
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState('');
@@ -44,8 +89,9 @@ function CheckoutContent() {
   const [promoSuccess, setPromoSuccess] = useState('');
 
   const isChristmasEligible = cartSubtotal >= 200;
-  const discountAmount = appliedPromo === 'COZY-CHRISTMAS' && isChristmasEligible ? cartSubtotal * 0.10 : 0;
-  
+  const discountAmount =
+    appliedPromo === 'COZY-CHRISTMAS' && isChristmasEligible ? cartSubtotal * 0.1 : 0;
+
   const isFreeAll = cartSubtotal >= 130;
 
   const standardRate = isFreeAll ? 0 : 9.99;
@@ -53,13 +99,40 @@ function CheckoutContent() {
   const ultraFastRate = 59.99;
   const internationalRate = isFreeAll ? 0 : 19.99;
 
-  const shippingCost = 
-    shippingType === 'express' ? expressRate :
-    shippingType === 'ultrafast' ? ultraFastRate :
-    shippingType === 'international' ? internationalRate :
-    standardRate;
+  const shippingCost =
+    shippingType === 'express'
+      ? expressRate
+      : shippingType === 'ultrafast'
+      ? ultraFastRate
+      : shippingType === 'international'
+      ? internationalRate
+      : standardRate;
 
   const total = Math.max(0, cartSubtotal - discountAmount) + shippingCost;
+
+  // Restore active crypto terminal session if customer refreshes /checkout
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = sessionStorage.getItem(CRYPTO_SESSION_STORAGE_KEY);
+        if (saved) {
+          const parsed: CryptoSessionData = JSON.parse(saved);
+          if (parsed?.txn_id && parsed?.expires_at) {
+            const remaining = Math.floor((new Date(parsed.expires_at).getTime() - Date.now()) / 1000);
+            if (remaining > 0) {
+              setCryptoSession(parsed);
+              setTimeLeft(remaining);
+            } else {
+              sessionStorage.removeItem(CRYPTO_SESSION_STORAGE_KEY);
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Handle return from Bachs payment gateway
   useEffect(() => {
@@ -84,7 +157,6 @@ function CheckoutContent() {
             throw new Error(data.error || data.message || 'Payment verification failed');
           }
 
-          // Create order locally
           const order = createOrder(orderData, orderData.id);
           sessionStorage.removeItem('pending_bach_order');
 
@@ -99,6 +171,81 @@ function CheckoutContent() {
       verifyBachOrder();
     }
   }, [paymentStatus, sessionId, createOrder, router]);
+
+  // Live 20-minute countdown timer derived from expires_at
+  useEffect(() => {
+    if (!cryptoSession) return;
+    const updateCountdown = () => {
+      const remaining = Math.max(
+        0,
+        Math.floor((new Date(cryptoSession.expires_at).getTime() - Date.now()) / 1000)
+      );
+      setTimeLeft(remaining);
+    };
+    updateCountdown();
+    const timer = setInterval(updateCountdown, 1000);
+    return () => clearInterval(timer);
+  }, [cryptoSession]);
+
+  const completeConfirmedCryptoOrder = useCallback(
+    (session: CryptoSessionData) => {
+      try {
+        sessionStorage.removeItem(CRYPTO_SESSION_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      finalizeLocalOrder(session.orderNumber, session.txn_id);
+      router.push(`/order-confirmation?orderId=${session.orderNumber}`);
+    },
+    [finalizeLocalOrder, router]
+  );
+
+  // Live on-chain payment polling (GET /api/orders/:orderNumber/status)
+  useEffect(() => {
+    if (!cryptoSession || !cryptoSession.txn_id || !cryptoSession.orderNumber) return;
+
+    const pollStatus = async () => {
+      try {
+        const res = await fetch(
+          `/api/orders/${encodeURIComponent(cryptoSession.orderNumber)}/status?txn_id=${encodeURIComponent(
+            cryptoSession.txn_id
+          )}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.paid === true || data.status === '1') {
+          completeConfirmedCryptoOrder(cryptoSession);
+        }
+      } catch (err) {
+        console.error('Crypto status poll error:', err);
+      }
+    };
+
+    const interval = setInterval(pollStatus, 5000);
+    return () => clearInterval(interval);
+  }, [cryptoSession, completeConfirmedCryptoOrder]);
+
+  // Generate local QR code using `qrcode`
+  useEffect(() => {
+    if (!cryptoSession?.deposit_address) return;
+    const symbolLower = cryptoSession.coin_symbol.toLowerCase();
+    const scheme =
+      symbolLower === 'btc'
+        ? `bitcoin:${cryptoSession.deposit_address}?amount=${cryptoSession.coin_amount}`
+        : symbolLower === 'eth'
+        ? `ethereum:${cryptoSession.deposit_address}`
+        : cryptoSession.deposit_address;
+
+    QRCode.toDataURL(scheme, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#2B2623', light: '#FFFFFF' },
+    })
+      .then((url) => setQrCodeUrl(url))
+      .catch((err) => {
+        console.error('QR generation failed:', err);
+      });
+  }, [cryptoSession]);
 
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,12 +272,15 @@ function CheckoutContent() {
 
     try {
       const orderId = `CCR-${Math.floor(100000 + Math.random() * 900000)}`;
-      
-      const shippingLabel = 
-        shippingType === 'express' ? `Express Shipping (£${expressRate.toFixed(2)})` :
-        shippingType === 'ultrafast' ? `Ultra fast 1 day delivery (£${ultraFastRate.toFixed(2)})` :
-        shippingType === 'international' ? `International shipping (£${internationalRate.toFixed(2)})` :
-        `Standard Shipping (£${standardRate.toFixed(2)})`;
+
+      const shippingLabel =
+        shippingType === 'express'
+          ? `Express Shipping (£${expressRate.toFixed(2)})`
+          : shippingType === 'ultrafast'
+          ? `Ultra fast 1 day delivery (£${ultraFastRate.toFixed(2)})`
+          : shippingType === 'international'
+          ? `International shipping (£${internationalRate.toFixed(2)})`
+          : `Standard Shipping (£${standardRate.toFixed(2)})`;
 
       const orderData = {
         id: orderId,
@@ -145,7 +295,7 @@ function CheckoutContent() {
           country: 'United Kingdom',
         },
         shippingMethod: shippingLabel,
-        items: cart.map(item => ({
+        items: cart.map((item) => ({
           productId: item.productId,
           name: item.name,
           color: item.color,
@@ -162,7 +312,6 @@ function CheckoutContent() {
       };
 
       if (paymentMethod === 'bach_card') {
-        // Save to sessionStorage for verification return
         sessionStorage.setItem('pending_bach_order', JSON.stringify(orderData));
 
         const sessionRes = await fetch('/api/payments/bach/create-session', {
@@ -185,20 +334,89 @@ function CheckoutContent() {
 
         const sessionData = await sessionRes.json();
         if (!sessionRes.ok || !sessionData.success || !sessionData.checkoutUrl) {
-          throw new Error(sessionData.error || sessionData.detail || 'Failed to initialize Bach checkout session');
+          throw new Error(
+            sessionData.error || sessionData.detail || 'Failed to initialize Bach checkout session'
+          );
         }
 
         window.location.href = sessionData.checkoutUrl;
         return;
       }
 
-      // Standard Local Order (Bank Transfer / Crypto)
-      const order = createOrder(orderData, orderId);
+      if (paymentMethod === 'crypto') {
+        const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount: total,
+            currency: 'GBP',
+            reference: orderId,
+            coinSlug: selectedCoin,
+            customerEmail: formData.email,
+            customerInfo: {
+              ...formData,
+              country: 'United Kingdom',
+            },
+            shippingMethod: { label: shippingLabel },
+            items: orderData.items,
+            subtotal: cartSubtotal,
+            discount: discountAmount,
+            shippingCost,
+          }),
+        });
 
-      const paymentMethodLabel = {
-        bank_transfer: 'Bank Transfer',
-        crypto: 'Crypto (BTC / USDT)'
-      }[paymentMethod];
+        const cryptoData = await cryptoRes.json();
+        if (!cryptoRes.ok || !cryptoData.success || !cryptoData.txn_id) {
+          throw new Error(cryptoData.error || 'Failed to initialize PayerURL crypto payment session');
+        }
+
+        // Save pending order locally WITHOUT clearing cart and WITHOUT sending Zoho Mail
+        createOrder(
+          {
+            ...orderData,
+            paymentMethod: `Crypto (${cryptoData.coin_symbol || selectedCoin.toUpperCase()})`,
+            paymentStatus: 'pending_payment',
+            orderFinalized: false,
+            txnId: cryptoData.txn_id,
+          },
+          orderId,
+          { clearCartAfter: false }
+        );
+
+        const nextSession: CryptoSessionData = {
+          orderNumber: orderId,
+          txn_id: cryptoData.txn_id,
+          deposit_address: cryptoData.deposit_address,
+          coin_amount: String(cryptoData.coin_amount),
+          coin_symbol: String(cryptoData.coin_symbol),
+          network: String(cryptoData.network),
+          expires_at: cryptoData.expires_at,
+          fiat_total: total,
+          sandbox: Boolean(cryptoData.sandbox),
+        };
+
+        try {
+          sessionStorage.setItem(CRYPTO_SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+        } catch {
+          // ignore
+        }
+
+        setCryptoSession(nextSession);
+        setStatusFeedback(null);
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Bank Transfer order (standard immediate confirmation)
+      const order = createOrder(
+        {
+          ...orderData,
+          paymentMethod: 'Bank Transfer',
+          paymentStatus: 'pending_payment',
+          orderFinalized: true,
+        },
+        orderId
+      );
 
       await fetch('/api/checkout', {
         method: 'POST',
@@ -207,24 +425,85 @@ function CheckoutContent() {
           orderId: order.id,
           customerInfo: {
             ...formData,
-            country: 'United Kingdom'
+            country: 'United Kingdom',
           },
           shippingMethod: { label: order.shippingMethod },
-          paymentMethod: { label: paymentMethodLabel },
+          paymentMethod: { type: 'bank_transfer', label: 'Bank Transfer' },
           cart: order.items,
           cartSubtotal: order.subtotal,
           discount: order.discount,
           shippingCost: order.shippingCost,
-          orderTotal: order.total
+          orderTotal: order.total,
         }),
       });
 
       router.push(`/order-confirmation?orderId=${order.id}`);
     } catch (err: any) {
       console.error('Order Submission Error:', err);
-      setCheckoutError(err.message || 'There was an issue processing your order. Please try again or contact support.');
+      setCheckoutError(
+        err.message || 'There was an issue processing your order. Please try again or contact support.'
+      );
       setIsSubmitting(false);
     }
+  };
+
+  const handleManualStatusCheck = async () => {
+    if (!cryptoSession || isCheckingCryptoStatus) return;
+    setIsCheckingCryptoStatus(true);
+    setStatusFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(cryptoSession.orderNumber)}/status?txn_id=${encodeURIComponent(
+          cryptoSession.txn_id
+        )}`
+      );
+      const data = await res.json();
+      if (res.ok && (data.paid === true || data.status === '1')) {
+        completeConfirmedCryptoOrder(cryptoSession);
+      } else {
+        setStatusFeedback(
+          'Payment not detected on-chain yet. Once your transfer broadcasts, confirmation happens automatically.'
+        );
+      }
+    } catch (err: any) {
+      setStatusFeedback(err.message || 'Could not verify on-chain status right now.');
+    } finally {
+      setIsCheckingCryptoStatus(false);
+    }
+  };
+
+  const handleSandboxSimulateConfirm = async () => {
+    if (!cryptoSession || !cryptoSession.sandbox || isCheckingCryptoStatus) return;
+    setIsCheckingCryptoStatus(true);
+    setStatusFeedback(null);
+    try {
+      const res = await fetch('/api/payments/payerurl/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          txn_id: cryptoSession.txn_id,
+          order_id: cryptoSession.orderNumber,
+          status: '1',
+          paid: true,
+          sandbox_simulate: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.orderFinalized) {
+        throw new Error(data.error || 'Sandbox confirmation failed');
+      }
+      completeConfirmedCryptoOrder(cryptoSession);
+    } catch (err: any) {
+      setStatusFeedback(err.message || 'Sandbox confirmation failed.');
+    } finally {
+      setIsCheckingCryptoStatus(false);
+    }
+  };
+
+  const formatTimer = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
   if (isVerifyingBach) {
@@ -233,7 +512,213 @@ function CheckoutContent() {
         <Loader2 className="w-16 h-16 animate-spin text-[#8C6A54] mx-auto" />
         <div className="space-y-2">
           <h2 className="text-2xl font-serif font-bold text-[#2B2623]">Verifying Card Payment...</h2>
-          <p className="text-sm text-[#736B63]">Please wait while we confirm your transaction securely with Bachs.</p>
+          <p className="text-sm text-[#736B63]">
+            Please wait while we confirm your transaction securely with Bachs.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Native Inline Crypto Payment Terminal View (Zero External Redirects)
+  if (cryptoSession) {
+    const isExpired = timeLeft <= 0;
+
+    return (
+      <div className="max-w-2xl mx-auto bg-white p-6 sm:p-8 rounded-sm border border-[#EAE3D9] shadow-md space-y-6">
+        <div className="text-center space-y-2 pb-4 border-b border-[#EAE3D9]">
+          <div className="inline-flex items-center justify-center w-12 h-12 bg-[#FAF5EE] text-[#8C6A54] rounded-full mb-1">
+            <Coins className="w-6 h-6" />
+          </div>
+          <div className="flex items-center justify-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest bg-[#FAF5EE] text-[#8C6A54] border border-[#EAE3D9] px-2.5 py-0.5 rounded-sm">
+              Order #{cryptoSession.orderNumber}
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-widest bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-sm">
+              Awaiting Payment
+            </span>
+          </div>
+          <h2 className="text-xl font-serif font-bold text-[#2B2623]">
+            Cryptocurrency Deposit Terminal
+          </h2>
+          <p className="text-xs text-[#736B63]">
+            Send the exact {cryptoSession.coin_symbol} amount below on the{' '}
+            <strong>{cryptoSession.network}</strong> network. Your order and Zoho confirmation email
+            will trigger automatically once confirmed on-chain.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center bg-[#FAF8F5] p-6 rounded-sm border border-[#EAE3D9]">
+          <div className="flex flex-col items-center justify-center space-y-3">
+            <div className="bg-white p-3 border border-[#EAE3D9] rounded-sm shadow-xs relative w-[220px] h-[220px]">
+              {qrCodeUrl ? (
+                <Image
+                  src={qrCodeUrl}
+                  alt="Deposit QR Code"
+                  fill
+                  sizes="220px"
+                  className="rounded-xs object-contain p-2"
+                  unoptimized
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-[#FAF5EE] text-[#736B63]">
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                </div>
+              )}
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
+              Scan with {cryptoSession.coin_symbol} Wallet
+            </span>
+          </div>
+
+          <div className="space-y-4 text-left">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
+                Exact Amount Due
+              </p>
+              <div className="flex items-center justify-between gap-2 mt-1 bg-white p-2.5 border border-[#D9D0C3] rounded-sm">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-xl font-bold font-mono text-[#2B2623] truncate">
+                    {cryptoSession.coin_amount}
+                  </span>
+                  <span className="text-xs font-bold text-[#8C6A54]">
+                    {cryptoSession.coin_symbol}
+                  </span>
+                  <span className="text-[10px] bg-[#EAE3D9] text-[#2B2623] px-2 py-0.5 rounded-sm font-bold">
+                    {cryptoSession.network}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(cryptoSession.coin_amount);
+                    setCopiedAmount(true);
+                    setTimeout(() => setCopiedAmount(false), 2500);
+                  }}
+                  className="bg-[#FAF5EE] hover:bg-[#EAE3D9] text-[#2B2623] p-1.5 rounded-xs transition-colors shrink-0 cursor-pointer"
+                  title="Copy Amount"
+                >
+                  {copiedAmount ? (
+                    <Check className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+              <p className="text-[11px] text-[#736B63] mt-1">
+                Order Total: <strong>{formatPrice(cryptoSession.fiat_total)}</strong>
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
+                Deposit Wallet Address
+              </p>
+              <div className="flex items-center gap-2 mt-1 bg-white p-2.5 border border-[#D9D0C3] rounded-sm">
+                <span className="text-xs font-mono text-[#2B2623] truncate select-all">
+                  {cryptoSession.deposit_address}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(cryptoSession.deposit_address);
+                    setCopiedAddress(true);
+                    setTimeout(() => setCopiedAddress(false), 2500);
+                  }}
+                  className="bg-[#FAF5EE] hover:bg-[#EAE3D9] text-[#2B2623] p-1.5 rounded-xs transition-colors shrink-0 cursor-pointer"
+                  title="Copy Address"
+                >
+                  {copiedAddress ? (
+                    <Check className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+              {copiedAddress && (
+                <p className="text-[10px] text-emerald-600 font-medium mt-1">
+                  Deposit address copied!
+                </p>
+              )}
+            </div>
+
+            <div
+              className={`border p-3 rounded-sm text-[11px] space-y-1 ${
+                isExpired
+                  ? 'bg-red-50 border-red-200 text-red-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-800'
+              }`}
+            >
+              <p className="font-bold flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {isExpired
+                    ? 'Payment Window Expired'
+                    : `Time Remaining: ${formatTimer(timeLeft)}`}
+                </span>
+              </p>
+              <p>
+                {isExpired
+                  ? 'Please generate a new deposit address to ensure an accurate exchange rate.'
+                  : 'Checking blockchain automatically every 5 seconds. Your bag stays saved until confirmed.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {statusFeedback && (
+          <div className="bg-[#FAF5EE] border border-[#EAE3D9] text-[#5C554F] p-3 rounded-sm text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-[#8C6A54] shrink-0" />
+            <span>{statusFeedback}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#EAE3D9]">
+          <button
+            type="button"
+            onClick={() => {
+              sessionStorage.removeItem(CRYPTO_SESSION_STORAGE_KEY);
+              setCryptoSession(null);
+              setStatusFeedback(null);
+            }}
+            className="text-xs font-bold text-[#736B63] hover:text-[#2B2623] underline cursor-pointer"
+          >
+            &larr; Change Payment Method
+          </button>
+
+          <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
+            {cryptoSession.sandbox && (
+              <button
+                type="button"
+                onClick={handleSandboxSimulateConfirm}
+                disabled={isCheckingCryptoStatus}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider py-3 px-4 rounded-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Simulate Sandbox Confirmation</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleManualStatusCheck}
+              disabled={isCheckingCryptoStatus || isExpired}
+              className="bg-[#2B2623] hover:bg-[#47403C] text-white text-xs font-bold uppercase tracking-widest py-3 px-6 rounded-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isCheckingCryptoStatus ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Checking On-Chain...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Check Payment Status</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -244,9 +729,9 @@ function CheckoutContent() {
       <div className="text-center py-20 bg-white border border-[#EAE3D9] rounded-sm">
         <ShoppingBag className="w-12 h-12 text-[#D9D0C3] mx-auto mb-4" />
         <p className="text-sm text-[#736B63]">Your bag is empty.</p>
-        <button 
+        <button
           onClick={() => router.push('/shop')}
-          className="mt-4 text-xs font-bold uppercase tracking-widest text-[#8C6A54] hover:underline"
+          className="mt-4 text-xs font-bold uppercase tracking-widest text-[#8C6A54] hover:underline cursor-pointer"
         >
           Browse Shop
         </button>
@@ -284,73 +769,87 @@ function CheckoutContent() {
           </h2>
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">First Name</label>
-              <input 
-                type="text" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                First Name
+              </label>
+              <input
+                type="text"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.firstName}
-                onChange={e => setFormData({...formData, firstName: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
               />
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">Last Name</label>
-              <input 
-                type="text" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                Last Name
+              </label>
+              <input
+                type="text"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.lastName}
-                onChange={e => setFormData({...formData, lastName: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">Email Address</label>
-              <input 
-                type="email" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.email}
-                onChange={e => setFormData({...formData, email: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">Phone Number</label>
-              <input 
-                type="tel" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                Phone Number
+              </label>
+              <input
+                type="tel"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.phone}
-                onChange={e => setFormData({...formData, phone: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">Address</label>
-              <input 
-                type="text" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                Address
+              </label>
+              <input
+                type="text"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.address}
-                onChange={e => setFormData({...formData, address: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">City</label>
-              <input 
-                type="text" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                City
+              </label>
+              <input
+                type="text"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.city}
-                onChange={e => setFormData({...formData, city: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, city: e.target.value })}
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">Postcode</label>
-              <input 
-                type="text" 
-                required 
+              <label className="block text-[10px] font-bold uppercase tracking-widest text-[#736B63] mb-1">
+                Postcode
+              </label>
+              <input
+                type="text"
+                required
                 className="w-full bg-[#FAF8F5] border border-[#D9D0C3] rounded-sm p-3 text-sm focus:outline-none focus:border-[#8C6A54]"
                 value={formData.postcode}
-                onChange={e => setFormData({...formData, postcode: e.target.value})}
+                onChange={(e) => setFormData({ ...formData, postcode: e.target.value })}
               />
             </div>
           </div>
@@ -363,19 +862,26 @@ function CheckoutContent() {
             Shipping Method
           </h2>
           <div className="space-y-3">
-            {/* Standard Shipping */}
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${shippingType === 'standard' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                shippingType === 'standard'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="shippingMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="shippingMethod"
                   checked={shippingType === 'standard'}
                   onChange={() => setShippingType('standard')}
                 />
                 <div>
                   <p className="text-xs font-bold text-[#2B2623]">Standard Shipping</p>
-                  <p className="text-[10px] text-[#736B63]">3 to 5 business days via Royal Mail</p>
+                  <p className="text-[10px] text-[#736B63]">
+                    3 to 5 business days via Royal Mail (Free over £130)
+                  </p>
                 </div>
               </div>
               <span className="text-xs font-bold text-[#2B2623]">
@@ -383,13 +889,18 @@ function CheckoutContent() {
               </span>
             </label>
 
-            {/* Express Shipping */}
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${shippingType === 'express' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                shippingType === 'express'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="shippingMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="shippingMethod"
                   checked={shippingType === 'express'}
                   onChange={() => setShippingType('express')}
                 />
@@ -403,13 +914,18 @@ function CheckoutContent() {
               </span>
             </label>
 
-            {/* Ultra Fast 1 Day Delivery */}
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${shippingType === 'ultrafast' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                shippingType === 'ultrafast'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="shippingMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="shippingMethod"
                   checked={shippingType === 'ultrafast'}
                   onChange={() => setShippingType('ultrafast')}
                 />
@@ -418,18 +934,21 @@ function CheckoutContent() {
                   <p className="text-[10px] text-[#736B63]">Guaranteed next business day delivery</p>
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#2B2623]">
-                {formatPrice(ultraFastRate)}
-              </span>
+              <span className="text-xs font-bold text-[#2B2623]">{formatPrice(ultraFastRate)}</span>
             </label>
 
-            {/* International Shipping */}
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${shippingType === 'international' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                shippingType === 'international'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="shippingMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="shippingMethod"
                   checked={shippingType === 'international'}
                   onChange={() => setShippingType('international')}
                 />
@@ -451,7 +970,6 @@ function CheckoutContent() {
             Payment Method
           </h2>
 
-          {/* WhatsApp Direct Ordering & Live Support Box */}
           <div className="bg-[#EBF7EE] p-4 rounded-sm border border-[#CDE9D2] space-y-2.5 mb-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1E7E34] uppercase tracking-wider">
@@ -463,7 +981,9 @@ function CheckoutContent() {
               </span>
             </div>
             <p className="text-[11px] text-[#2B5435] leading-relaxed">
-              Prefer to place your order directly via WhatsApp or need help? Chat with our team at <strong>{WHATSAPP_PHONE_DISPLAY}</strong> to complete your order and confirm payment details.
+              Prefer to place your order directly via WhatsApp or need help? Chat with our team at{' '}
+              <strong>{WHATSAPP_PHONE_DISPLAY}</strong> to complete your order and confirm payment
+              details.
             </p>
             <a
               id="checkout-whatsapp-btn"
@@ -476,73 +996,129 @@ function CheckoutContent() {
               <span>Place Order via WhatsApp ({WHATSAPP_PHONE_DISPLAY})</span>
             </a>
           </div>
-          
-          <div className="space-y-4 mb-8">
-            {/* Credit / Debit Card via Bachs */}
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${paymentMethod === 'bach_card' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+
+          <div className="space-y-4 mb-6">
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'bach_card'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="paymentMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
                   checked={paymentMethod === 'bach_card'}
                   onChange={() => setPaymentMethod('bach_card')}
                 />
                 <div>
-                  <p className="text-xs font-bold text-[#2B2623]">Credit / Debit Card (Visa, Mastercard)</p>
-                  <p className="text-[10px] text-[#736B63]">Securely processed via Bachs (USD equivalent)</p>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Credit / Debit Card (Visa, Mastercard)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Securely processed via Bachs (USD equivalent)
+                  </p>
                 </div>
               </div>
               <CreditCard className="w-4 h-4 text-[#8C6A54]" />
             </label>
 
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${paymentMethod === 'bank_transfer' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'bank_transfer'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="paymentMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
                   checked={paymentMethod === 'bank_transfer'}
                   onChange={() => setPaymentMethod('bank_transfer')}
                 />
                 <div>
                   <p className="text-xs font-bold text-[#2B2623]">Bank Transfer</p>
-                  <p className="text-[10px] text-[#736B63]">Instructions sent after order placement</p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Instructions sent after order placement
+                  </p>
                 </div>
               </div>
               <Landmark className="w-4 h-4 text-[#8C6A54]" />
             </label>
 
-            <label className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${paymentMethod === 'crypto' ? 'bg-[#FAF8F5] border-[#8C6A54]' : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'}`}>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'crypto'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <input 
-                  type="radio" 
-                  className="accent-[#2B2623]" 
-                  name="paymentMethod" 
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
                   checked={paymentMethod === 'crypto'}
                   onChange={() => setPaymentMethod('crypto')}
                 />
                 <div>
-                  <p className="text-xs font-bold text-[#2B2623]">Crypto (BTC / USDT)</p>
-                  <p className="text-[10px] text-[#736B63]">Secure peer-to-peer payment</p>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Cryptocurrency (BTC, USDT, ETH, USDC)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Automated on-chain deposit terminal inside checkout
+                  </p>
                 </div>
               </div>
               <Coins className="w-4 h-4 text-[#8C6A54]" />
             </label>
           </div>
 
-
+          {paymentMethod === 'crypto' && (
+            <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6 space-y-3">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
+                Select Cryptocurrency Network
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { id: 'usdt-trc20', name: 'USDT (TRC20)' },
+                  { id: 'btc', name: 'Bitcoin (BTC)' },
+                  { id: 'eth', name: 'Ethereum (ETH)' },
+                  { id: 'usdc', name: 'USDC (ERC20)' },
+                ].map((coin) => (
+                  <button
+                    key={coin.id}
+                    type="button"
+                    onClick={() => setSelectedCoin(coin.id as CryptoCoin)}
+                    className={`p-2.5 text-xs font-bold rounded-sm border transition-all cursor-pointer text-center ${
+                      selectedCoin === coin.id
+                        ? 'bg-[#2B2623] text-white border-[#2B2623]'
+                        : 'bg-white text-[#2B2623] border-[#D9D0C3] hover:border-[#8C6A54]'
+                    }`}
+                  >
+                    {coin.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
             <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Card payments are securely processed through Bachs payment gateway. Other methods will provide payment instructions upon order submission.
+              <strong>Note:</strong> Card payments are processed securely via Bachs. Crypto orders
+              display an instant on-chain wallet &amp; QR terminal right here and finalize only after
+              blockchain confirmation.
             </p>
           </div>
 
-          <button 
+          <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-[#2B2623] text-white text-xs font-bold uppercase tracking-widest py-4 rounded-sm hover:bg-[#47403C] disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+            className="w-full bg-[#2B2623] text-white text-xs font-bold uppercase tracking-widest py-4 rounded-sm hover:bg-[#47403C] disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             {isSubmitting ? (
               <>
@@ -552,7 +1128,12 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {paymentMethod === 'bach_card' ? 'Proceed to Secure Card Payment • ' : 'Place Order • '} {formatPrice(total)}
+                {paymentMethod === 'bach_card'
+                  ? 'Proceed to Secure Card Payment • '
+                  : paymentMethod === 'crypto'
+                  ? 'Generate Crypto Payment Address • '
+                  : 'Place Order • '}
+                {formatPrice(total)}
               </>
             )}
           </button>
@@ -561,18 +1142,31 @@ function CheckoutContent() {
 
       <div className="space-y-6">
         <div className="bg-[#FAF8F5] p-6 rounded-sm border border-[#EAE3D9]">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-[#2B2623] mb-4">Order Summary</h3>
+          <h3 className="text-xs font-bold uppercase tracking-widest text-[#2B2623] mb-4">
+            Order Summary
+          </h3>
           <div className="space-y-4 max-h-[300px] overflow-y-auto mb-4">
             {cart.map((item) => (
               <div key={item.id} className="flex gap-3">
                 <div className="w-12 h-14 relative bg-white border border-[#EAE3D9] rounded-xs overflow-hidden shrink-0">
-                  <Image src={item.image} alt={item.name} fill sizes="48px" className="object-cover" referrerPolicy="no-referrer" />
+                  <Image
+                    src={item.image}
+                    alt={item.name}
+                    fill
+                    sizes="48px"
+                    className="object-cover"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
                 <div className="flex-1">
                   <p className="text-xs font-bold text-[#2B2623]">{item.name}</p>
-                  <p className="text-[10px] text-[#736B63]">{item.color} • {item.size} • x{item.quantity}</p>
+                  <p className="text-[10px] text-[#736B63]">
+                    {item.color} • {item.size} • x{item.quantity}
+                  </p>
                 </div>
-                <p className="text-xs font-semibold text-[#2B2623]">{formatPrice(item.price * item.quantity)}</p>
+                <p className="text-xs font-semibold text-[#2B2623]">
+                  {formatPrice(item.price * item.quantity)}
+                </p>
               </div>
             ))}
           </div>
@@ -600,10 +1194,16 @@ function CheckoutContent() {
               </button>
             </div>
             {promoError && <p className="text-[11px] text-red-600 font-medium">{promoError}</p>}
-            {promoSuccess && <p className="text-[11px] text-emerald-600 font-medium">{promoSuccess}</p>}
+            {promoSuccess && (
+              <p className="text-[11px] text-emerald-600 font-medium">{promoSuccess}</p>
+            )}
             {!appliedPromo && (
               <p className="text-[10px] text-[#736B63] leading-relaxed">
-                🎄 <strong>10% OFF</strong> on orders over £200 with code <code className="bg-[#F0EBE1] px-1 py-0.5 rounded text-[#2B2623] font-bold">COZY-CHRISTMAS</code>.
+                🎄 <strong>10% OFF</strong> on orders over £200 with code{' '}
+                <code className="bg-[#F0EBE1] px-1 py-0.5 rounded text-[#2B2623] font-bold">
+                  COZY-CHRISTMAS
+                </code>
+                .
               </p>
             )}
           </div>
@@ -620,11 +1220,17 @@ function CheckoutContent() {
               </div>
             )}
             <div className="flex justify-between text-xs text-[#5C554F]">
-              <span>Shipping ({
-                shippingType === 'express' ? 'Express' :
-                shippingType === 'ultrafast' ? 'Ultra Fast 1-Day' :
-                shippingType === 'international' ? 'International' : 'Standard'
-              })</span>
+              <span>
+                Shipping (
+                {shippingType === 'express'
+                  ? 'Express'
+                  : shippingType === 'ultrafast'
+                  ? 'Ultra Fast 1-Day'
+                  : shippingType === 'international'
+                  ? 'International'
+                  : 'Standard'}
+                )
+              </span>
               <span>{shippingCost === 0 ? 'FREE' : formatPrice(shippingCost)}</span>
             </div>
             <div className="flex justify-between text-sm font-bold text-[#2B2623] pt-3 border-t border-[#EAE3D9]">
@@ -644,7 +1250,13 @@ function CheckoutContent() {
 
 export default function CheckoutForm() {
   return (
-    <Suspense fallback={<div className="py-24 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-[#8C6A54]" /></div>}>
+    <Suspense
+      fallback={
+        <div className="py-24 text-center">
+          <Loader2 className="w-8 h-8 animate-spin mx-auto text-[#8C6A54]" />
+        </div>
+      }
+    >
       <CheckoutContent />
     </Suspense>
   );
