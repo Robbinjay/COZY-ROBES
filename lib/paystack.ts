@@ -121,13 +121,14 @@ export interface InitializePaystackParams {
   metadata?: Record<string, string | number | boolean>;
 }
 
-function isCurrencyUnsupportedError(message: string): boolean {
+function isCurrencyOrChannelUnsupportedError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
     lower.includes('currency not supported') ||
     lower.includes('invalid currency') ||
     lower.includes('currency is not supported') ||
-    lower.includes('unsupported currency')
+    lower.includes('unsupported currency') ||
+    lower.includes('no active channel')
   );
 }
 
@@ -140,6 +141,11 @@ export async function initializePaystackTransaction(params: InitializePaystackPa
     ? [preferredCurrency]
     : ['GBP', 'USD', 'NGN', 'GHS', 'KES', 'ZAR'];
 
+  const configuredChannels = cleanEnvKey(process.env.PAYSTACK_CHANNELS)
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+
   let lastError: PaystackGatewayError | null = null;
 
   for (const targetCurrency of currencyCandidates) {
@@ -150,13 +156,12 @@ export async function initializePaystackTransaction(params: InitializePaystackPa
         : Math.round(params.amountGbp * rate * 100) / 100;
     const amountSubunit = Math.max(100, Math.round(convertedAmount * 100));
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       email: params.email.trim(),
       amount: amountSubunit,
       currency: targetCurrency,
       reference: params.reference,
       callback_url: params.callbackUrl,
-      channels: ['card'],
       metadata: {
         orderRef: params.reference,
         customerName: params.customerName || 'Customer',
@@ -169,6 +174,10 @@ export async function initializePaystackTransaction(params: InitializePaystackPa
         ...(params.metadata || {}),
       },
     };
+
+    if (configuredChannels.length > 0) {
+      payload.channels = configuredChannels;
+    }
 
     const response = await fetch(`${PAYSTACK_BASE_URL}/transaction/initialize`, {
       method: 'POST',
@@ -193,8 +202,8 @@ export async function initializePaystackTransaction(params: InitializePaystackPa
         );
       }
 
-      if (!preferredCurrency && isCurrencyUnsupportedError(message)) {
-        lastError = new PaystackGatewayError(message, 'UNSUPPORTED_CURRENCY', 400);
+      if (!preferredCurrency && isCurrencyOrChannelUnsupportedError(message)) {
+        lastError = new PaystackGatewayError(message, 'UNSUPPORTED_CURRENCY_OR_CHANNEL', 400);
         continue;
       }
 

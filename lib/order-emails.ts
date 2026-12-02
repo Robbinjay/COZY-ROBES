@@ -12,6 +12,10 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+export function sanitizeEmailHeader(value: unknown): string {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 export async function sendConfirmedCryptoOrderEmails(order: ServerOrder): Promise<{ sent: boolean; reason?: string }> {
   const zohoUser = process.env.ZOHO_EMAIL;
   const zohoPass = process.env.ZOHO_PASSWORD;
@@ -79,12 +83,16 @@ export async function sendConfirmedCryptoOrderEmails(order: ServerOrder): Promis
     <p><strong>Total Paid:</strong> &pound;${Number(order.total || 0).toFixed(2)}</p>
   `;
 
+  const hdrCustomerName = sanitizeEmailHeader(`${order.customerInfo.firstName} ${order.customerInfo.lastName}`).replace(/"/g, '');
+  const hdrCustomerEmail = sanitizeEmailHeader(order.customerInfo.email);
+  const hdrOrderNum = sanitizeEmailHeader(order.orderNumber);
+
   // 1. Store Admin Alert Email via Zoho SMTP
   await transporter.sendMail({
     from: `"CozyCorobes Store" <${zohoUser}>`,
     to: adminEmail,
-    replyTo: `"${order.customerInfo.firstName} ${order.customerInfo.lastName}" <${order.customerInfo.email}>`,
-    subject: `Confirmed Crypto Order Paid #${order.orderNumber} (${order.depositDetails?.coin_symbol || 'Crypto'})`,
+    replyTo: `"${hdrCustomerName}" <${hdrCustomerEmail}>`,
+    subject: `Confirmed Crypto Order Paid #${hdrOrderNum} (${sanitizeEmailHeader(order.depositDetails?.coin_symbol || 'Crypto')})`,
     html: `<h2>New Confirmed Cryptocurrency Order!</h2>
            <p>On-chain payment has been verified via PayerURL for order <strong>#${safeOrderNumber}</strong>.</p>
            ${orderSummaryHtml}`,
@@ -93,8 +101,8 @@ export async function sendConfirmedCryptoOrderEmails(order: ServerOrder): Promis
   // 2. Customer Order Confirmation Email via Zoho SMTP
   await transporter.sendMail({
     from: `"CozyCorobes" <${zohoUser}>`,
-    to: order.customerInfo.email,
-    subject: `Order Confirmation #${order.orderNumber} - CozyCorobes`,
+    to: hdrCustomerEmail,
+    subject: `Order Confirmation #${hdrOrderNum} - CozyCorobes`,
     html: `<h2>Thank you for your order!</h2>
            <p>Hi ${safeFirstName},</p>
            <p>We have confirmed your cryptocurrency payment on-chain for order <strong>#${safeOrderNumber}</strong> and are preparing your items for shipment.</p>
@@ -180,11 +188,15 @@ export async function sendConfirmedCardOrderEmails(
     <p><strong>Total Paid:</strong> &pound;${Number(order.total || 0).toFixed(2)}</p>
   `;
 
+  const hdrCardName = sanitizeEmailHeader(`${order.customerInfo.firstName} ${order.customerInfo.lastName}`).replace(/"/g, '');
+  const hdrCardEmail = sanitizeEmailHeader(order.customerInfo.email);
+  const hdrCardOrderNum = sanitizeEmailHeader(order.orderNumber);
+
   await transporter.sendMail({
     from: `"CozyCorobes Store" <${zohoUser}>`,
     to: adminEmail,
-    replyTo: `"${order.customerInfo.firstName} ${order.customerInfo.lastName}" <${order.customerInfo.email}>`,
-    subject: `Paid Order Received #${order.orderNumber} (Card via Paystack)`,
+    replyTo: `"${hdrCardName}" <${hdrCardEmail}>`,
+    subject: `Paid Order Received #${hdrCardOrderNum} (Card via Paystack)`,
     html: `<h2>New Paid Card Order!</h2>
            <p>Paystack verified payment for order <strong>#${safeOrderNumber}</strong>.</p>
            ${orderSummaryHtml}`,
@@ -192,8 +204,8 @@ export async function sendConfirmedCardOrderEmails(
 
   await transporter.sendMail({
     from: `"CozyCorobes" <${zohoUser}>`,
-    to: order.customerInfo.email,
-    subject: `Order Confirmation #${order.orderNumber} - CozyCorobes`,
+    to: hdrCardEmail,
+    subject: `Order Confirmation #${hdrCardOrderNum} - CozyCorobes`,
     html: `<h2>Thank you for your order!</h2>
            <p>Hi ${safeFirstName},</p>
            <p>Your card payment was verified via Paystack and your order <strong>#${safeOrderNumber}</strong> is now being prepared for shipment.</p>

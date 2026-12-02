@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
-import { escapeHtml } from '@/lib/order-emails';
+import { escapeHtml, sanitizeEmailHeader } from '@/lib/order-emails';
 
 export async function POST(req: Request) {
   try {
@@ -18,18 +18,37 @@ export async function POST(req: Request) {
       orderTotal,
     } = data;
 
-    // Safeguard: Crypto orders must NEVER send Zoho Mail before on-chain payment confirmation
-    const methodLabel = String(paymentMethod?.label || '');
-    const isCrypto =
-      paymentMethod?.type === 'crypto' ||
-      methodLabel.toLowerCase().includes('crypto') ||
-      methodLabel.toLowerCase().includes('payerurl');
+    if (!customerInfo || typeof customerInfo !== 'object' || !customerInfo.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(customerInfo.email).trim())) {
+      return NextResponse.json(
+        { success: false, error: 'Missing or invalid customer email address.' },
+        { status: 400 }
+      );
+    }
 
-    if (isCrypto && paymentStatus !== 'paid') {
+    if (!Array.isArray(cart) || cart.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Order cart cannot be empty.' },
+        { status: 400 }
+      );
+    }
+
+    // Safeguard: Crypto and Card orders must NEVER send Zoho Mail before gateway verification
+    const methodLabel = String(paymentMethod?.label || '').toLowerCase();
+    const methodType = String(paymentMethod?.type || '').toLowerCase();
+    const isDeferredGateway =
+      methodType === 'crypto' ||
+      methodType === 'paystack_card' ||
+      methodType === 'card' ||
+      methodLabel.includes('crypto') ||
+      methodLabel.includes('payerurl') ||
+      methodLabel.includes('paystack') ||
+      methodLabel.includes('card');
+
+    if (isDeferredGateway && paymentStatus !== 'paid') {
       return NextResponse.json({
         success: true,
         emailSkipped: true,
-        message: 'Crypto order pending on-chain payment. Zoho email deferred until confirmed.',
+        message: 'Gateway order pending payment verification. Zoho email deferred until confirmed.',
       });
     }
 
@@ -46,7 +65,7 @@ export async function POST(req: Request) {
       },
     });
 
-    const itemsListHtml = (cart || [])
+    const itemsListHtml = cart
       .map(
         (item: any) =>
           `<li>${Number(item.quantity) || 1}x ${escapeHtml(item.name)} (${escapeHtml(item.color)}, ${escapeHtml(item.size)}) - &pound;${((Number(item.price) || 0) * (Number(item.quantity) || 1)).toFixed(2)}</li>`
@@ -86,18 +105,22 @@ export async function POST(req: Request) {
 
     if (process.env.ZOHO_EMAIL && process.env.ZOHO_PASSWORD) {
       const adminEmail = process.env.ADMIN_EMAIL || process.env.ZOHO_EMAIL;
+      const cleanHeaderName = sanitizeEmailHeader(`${customerInfo.firstName || ''} ${customerInfo.lastName || ''}`).replace(/"/g, '');
+      const cleanHeaderEmail = sanitizeEmailHeader(customerInfo.email);
+      const cleanOrderIdHeader = sanitizeEmailHeader(orderId || '');
+
       await transporter.sendMail({
         from: `"CozyCorobes Store" <${process.env.ZOHO_EMAIL}>`,
         to: adminEmail,
-        replyTo: `"${customerInfo.firstName} ${customerInfo.lastName}" <${customerInfo.email}>`,
-        subject: `New Order Received #${orderId || ''} - ${customerInfo.firstName} ${customerInfo.lastName}`,
+        replyTo: `"${cleanHeaderName}" <${cleanHeaderEmail}>`,
+        subject: `New Order Received #${cleanOrderIdHeader} - ${cleanHeaderName}`,
         html: `<h2>New Order Received!</h2>${customerHtml}`,
       });
 
       await transporter.sendMail({
         from: `"CozyCorobes" <${process.env.ZOHO_EMAIL}>`,
-        to: customerInfo.email,
-        subject: `Order Confirmation #${orderId || ''} - CozyCorobes`,
+        to: cleanHeaderEmail,
+        subject: `Order Confirmation #${cleanOrderIdHeader} - CozyCorobes`,
         html: `<h2>Thank you for your order!</h2>
                <p>Hi ${safeFirst}, we have received your order <strong>#${safeOrderId}</strong> and are getting it ready for shipment.</p>
                ${customerHtml}

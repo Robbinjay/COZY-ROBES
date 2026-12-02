@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initializePaystackTransaction, PaystackGatewayError } from '@/lib/paystack';
 import { savePendingServerOrder } from '@/lib/server-orders';
+import { PRODUCTS, DEFAULT_STORE_CONFIG } from '@/lib/store-data';
 
 function resolveBaseUrl(req: NextRequest): string {
   const origin = req.headers.get('origin');
@@ -24,21 +25,80 @@ function resolveBaseUrl(req: NextRequest): string {
   return 'http://localhost:3000';
 }
 
+function computeAuthoritativeShipping(label: string, subtotal: number): number {
+  const isFreeAll = subtotal >= DEFAULT_STORE_CONFIG.shipping.freeShippingThreshold;
+  const lower = label.toLowerCase();
+  if (lower.includes('ultra')) return DEFAULT_STORE_CONFIG.shipping.ultraFastRate;
+  if (lower.includes('international')) return isFreeAll ? 0 : DEFAULT_STORE_CONFIG.shipping.internationalRate;
+  if (lower.includes('express')) return isFreeAll ? 0 : DEFAULT_STORE_CONFIG.shipping.expressShippingRate;
+  return isFreeAll ? 0 : DEFAULT_STORE_CONFIG.shipping.standardShippingRate;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const {
-      amount,
       reference,
       customerInfo,
       shippingMethod,
       items,
-      subtotal,
       discount,
-      shippingCost,
     } = body;
 
-    const totalGbp = Number(amount);
+    if (!Array.isArray(items) || items.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Order must contain at least one valid product.' },
+        { status: 400 }
+      );
+    }
+
+    const validatedItems = [];
+    let authoritativeSubtotal = 0;
+
+    for (const rawItem of items) {
+      const qty = Math.floor(Number(rawItem?.quantity));
+      if (!Number.isFinite(qty) || qty <= 0 || qty > 100) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid item quantity in checkout payload.' },
+          { status: 400 }
+        );
+      }
+
+      const catalogProduct = PRODUCTS.find(
+        (p) => p.id === rawItem?.productId || p.name === rawItem?.name
+      );
+      if (!catalogProduct) {
+        return NextResponse.json(
+          { success: false, error: 'Checkout payload contains an unrecognized product.' },
+          { status: 400 }
+        );
+      }
+
+      authoritativeSubtotal += catalogProduct.price * qty;
+      validatedItems.push({
+        productId: catalogProduct.id,
+        name: catalogProduct.name,
+        color: String(rawItem?.color || catalogProduct.colors[0]?.name || 'Standard'),
+        size: String(rawItem?.size || catalogProduct.sizes[0] || 'One Size'),
+        quantity: qty,
+        price: catalogProduct.price,
+        image: catalogProduct.images[0] || String(rawItem?.image || ''),
+      });
+    }
+
+    authoritativeSubtotal = Math.round(authoritativeSubtotal * 100) / 100;
+
+    // Max card discount is COZY-CHRISTMAS 10% on orders >= £200
+    const requestedDiscount = Math.max(0, Number(discount || 0));
+    const maxAllowedDiscount =
+      authoritativeSubtotal >= 200 ? Math.round(authoritativeSubtotal * 0.1 * 100) / 100 : 0;
+    const authoritativeDiscount = Math.min(requestedDiscount, maxAllowedDiscount);
+
+    const shippingLabel = String(shippingMethod?.label || 'Standard Shipping');
+    const authoritativeShippingCost = computeAuthoritativeShipping(shippingLabel, authoritativeSubtotal);
+    const totalGbp =
+      Math.round((Math.max(0, authoritativeSubtotal - authoritativeDiscount) + authoritativeShippingCost) * 100) / 100;
+
     if (!Number.isFinite(totalGbp) || totalGbp <= 0) {
       return NextResponse.json(
         { success: false, error: 'Invalid order total amount.' },
@@ -47,7 +107,7 @@ export async function POST(req: NextRequest) {
     }
 
     const email = String(customerInfo?.email || '').trim();
-    if (!email || !email.includes('@')) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
         { success: false, error: 'A valid customer email is required for Paystack card payment.' },
         { status: 400 }
@@ -74,9 +134,9 @@ export async function POST(req: NextRequest) {
       customerName,
       phone: String(customerInfo?.phone || '').trim(),
       metadata: {
-        itemsCount: Array.isArray(items) ? items.length : 0,
-        shippingCost: Number(shippingCost || 0).toFixed(2),
-        discount: Number(discount || 0).toFixed(2),
+        itemsCount: validatedItems.length,
+        shippingCost: authoritativeShippingCost.toFixed(2),
+        discount: authoritativeDiscount.toFixed(2),
       },
     });
 
@@ -101,13 +161,13 @@ export async function POST(req: NextRequest) {
         country: String(customerInfo?.country || 'United Kingdom'),
       },
       shippingMethod: {
-        label: String(shippingMethod?.label || 'Standard Shipping'),
-        cost: Number(shippingCost || 0),
+        label: shippingLabel,
+        cost: authoritativeShippingCost,
       },
-      items: Array.isArray(items) ? items : [],
-      subtotal: Number(subtotal || totalGbp),
-      discount: Number(discount || 0),
-      shippingCost: Number(shippingCost || 0),
+      items: validatedItems,
+      subtotal: authoritativeSubtotal,
+      discount: authoritativeDiscount,
+      shippingCost: authoritativeShippingCost,
       total: totalGbp,
       createdAt: new Date().toISOString(),
     });

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { verifyAntiSpam } from '@/lib/anti-spam';
+import { escapeHtml, sanitizeEmailHeader } from '@/lib/order-emails';
 
 export async function POST(req: Request) {
   try {
@@ -47,11 +48,16 @@ export async function POST(req: Request) {
       );
     }
 
-    const safeName = name.trim();
-    const safeEmail = email.trim();
-    const safeSubject = (subject && typeof subject === 'string' ? subject.trim() : 'General Inquiry');
-    const safeOrderNumber = (orderNumber && typeof orderNumber === 'string' ? orderNumber.trim() : '');
+    const safeName = sanitizeEmailHeader(name).replace(/"/g, '');
+    const safeEmail = sanitizeEmailHeader(email);
+    const safeSubject = sanitizeEmailHeader(subject && typeof subject === 'string' ? subject : 'General Inquiry');
+    const safeOrderNumber = sanitizeEmailHeader(orderNumber && typeof orderNumber === 'string' ? orderNumber : '');
     const safeMessage = message.trim();
+    const htmlName = escapeHtml(safeName);
+    const htmlEmail = escapeHtml(safeEmail);
+    const htmlSubject = escapeHtml(safeSubject);
+    const htmlOrderNumber = escapeHtml(safeOrderNumber);
+    const htmlMessage = escapeHtml(safeMessage);
     const timestamp = new Date().toLocaleString('en-GB', {
       timeZone: 'Europe/London',
       dateStyle: 'full',
@@ -96,20 +102,20 @@ export async function POST(req: Request) {
       <table class="meta-table">
         <tr>
           <td class="label">Customer Name</td>
-          <td class="value"><strong>${safeName}</strong></td>
+          <td class="value"><strong>${htmlName}</strong></td>
         </tr>
         <tr>
           <td class="label">Customer Email</td>
-          <td class="value"><a href="mailto:${safeEmail}" style="color: #8C6A54; text-decoration: underline;">${safeEmail}</a></td>
+          <td class="value"><a href="mailto:${htmlEmail}" style="color: #8C6A54; text-decoration: underline;">${htmlEmail}</a></td>
         </tr>
         <tr>
           <td class="label">Topic / Subject</td>
-          <td class="value"><strong>${safeSubject}</strong></td>
+          <td class="value"><strong>${htmlSubject}</strong></td>
         </tr>
-        ${safeOrderNumber ? `
+        ${htmlOrderNumber ? `
         <tr>
           <td class="label">Order Reference</td>
-          <td class="value"><strong style="font-family: monospace;">${safeOrderNumber}</strong></td>
+          <td class="value"><strong style="font-family: monospace;">${htmlOrderNumber}</strong></td>
         </tr>` : ''}
         <tr>
           <td class="label">Received At</td>
@@ -118,10 +124,10 @@ export async function POST(req: Request) {
       </table>
 
       <h3 style="font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #736B63; margin: 16px 0 6px;">Customer Message</h3>
-      <div class="message-box">${safeMessage.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+      <div class="message-box">${htmlMessage}</div>
 
       <div class="action-notice">
-        <strong>Direct Reply:</strong> Click <em>&ldquo;Reply&rdquo;</em> in your Zoho Mail client to send your response directly to <strong>${safeName}</strong> at <strong>${safeEmail}</strong>.
+        <strong>Direct Reply:</strong> Click <em>&ldquo;Reply&rdquo;</em> in your Zoho Mail client to send your response directly to <strong>${htmlName}</strong> at <strong>${htmlEmail}</strong>.
       </div>
     </div>
     <div class="footer">
@@ -155,18 +161,18 @@ export async function POST(req: Request) {
     </div>
     <div class="content">
       <h2 style="font-size: 18px; color: #2B2623; margin-top: 0;">We&rsquo;ve received your message!</h2>
-      <p>Hi ${safeName},</p>
-      <p>Thank you for reaching out to CozyCorobes regarding <strong>${safeSubject}</strong>. Our UK customer care specialists have received your inquiry.</p>
+      <p>Hi ${htmlName},</p>
+      <p>Thank you for reaching out to CozyCorobes regarding <strong>${htmlSubject}</strong>. Our UK customer care specialists have received your inquiry.</p>
       <p style="background: #EBF7EE; border-left: 3px solid #2E7D32; padding: 12px 16px; color: #2E7D32; font-weight: 600;">
         We reply within minutes during operational hours (Mon–Fri 9am–6pm, Sat 10am–4pm GMT).
       </p>
       
       <div class="summary-box">
         <strong style="color: #2B2623; display: block; margin-bottom: 8px;">Copy of your message:</strong>
-        <p style="margin: 0; color: #5C554F; white-space: pre-wrap;">${safeMessage.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+        <p style="margin: 0; color: #5C554F; white-space: pre-wrap;">${htmlMessage}</p>
       </div>
 
-      <p>One of our team members will email you back at <strong>${safeEmail}</strong> very shortly.</p>
+      <p>One of our team members will email you back at <strong>${htmlEmail}</strong> very shortly.</p>
       <p>Warmest regards,<br><strong>The CozyCorobes Team</strong></p>
     </div>
     <div class="footer">
