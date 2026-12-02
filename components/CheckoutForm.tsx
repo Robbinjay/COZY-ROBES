@@ -1130,8 +1130,6 @@ function CheckoutContent() {
                 <Lock className="w-3.5 h-3.5" />
                 {paymentMethod === 'bach_card'
                   ? 'Proceed to Secure Card Payment • '
-                  : paymentMethod === 'crypto'
-                  ? 'Generate Crypto Payment Address • '
                   : 'Place Order • '}
                 {formatPrice(total)}
               </>
