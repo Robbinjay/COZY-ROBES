@@ -70,7 +70,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bach_card');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('crypto');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -1000,33 +1000,6 @@ function CheckoutContent() {
           <div className="space-y-4 mb-6">
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
-                paymentMethod === 'bach_card'
-                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
-                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <input
-                  type="radio"
-                  className="accent-[#2B2623]"
-                  name="paymentMethod"
-                  checked={paymentMethod === 'bach_card'}
-                  onChange={() => setPaymentMethod('bach_card')}
-                />
-                <div>
-                  <p className="text-xs font-bold text-[#2B2623]">
-                    Credit / Debit Card (Visa, Mastercard)
-                  </p>
-                  <p className="text-[10px] text-[#736B63]">
-                    Securely processed via Bachs (USD equivalent)
-                  </p>
-                </div>
-              </div>
-              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
-            </label>
-
-            <label
-              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
                 paymentMethod === 'bank_transfer'
                   ? 'bg-[#FAF8F5] border-[#8C6A54]'
                   : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
@@ -1109,9 +1082,9 @@ function CheckoutContent() {
 
           <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
             <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Card payments are processed securely via Bachs. Crypto orders
-              display an instant on-chain wallet &amp; QR terminal right here and finalize only after
-              blockchain confirmation.
+              <strong>Note:</strong> Crypto orders display an instant on-chain wallet &amp; QR
+              terminal right here and finalize only after blockchain confirmation. Bank transfers
+              provide payment details upon order placement.
             </p>
           </div>
 
@@ -1128,10 +1101,7 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {paymentMethod === 'bach_card'
-                  ? 'Proceed to Secure Card Payment • '
-                  : 'Place Order • '}
-                {formatPrice(total)}
+                Place Order • {formatPrice(total)}
               </>
             )}
           </button>

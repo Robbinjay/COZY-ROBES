@@ -273,7 +273,7 @@ export default function Footer() {
           <div className="flex items-center gap-4 text-[#877D75]">
             <span>Secure 256-Bit SSL Checkout</span>
             <span>•</span>
-            <span>Visa, Mastercard, Amex, PayPal</span>
+            <span>Crypto (BTC / USDT), Bank Transfer</span>
           </div>
         </div>
       </div>
