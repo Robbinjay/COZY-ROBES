@@ -61,7 +61,11 @@ export default function ChristmasSaleBanner() {
           </motion.span>
 
           <span className="relative z-10 leading-snug">
-            Christmas Sale: <span className="text-[#FDE68A] underline decoration-[#FBBF24] underline-offset-4">10% OFF</span> Orders Over £200 • Use Code:{' '}
+            Christmas Sale:{' '}
+            <span className="text-[#FDE68A] underline decoration-[#FBBF24] underline-offset-4">
+              10% OFF
+            </span>{' '}
+            Orders Over £200 • Use Code:{' '}
             <span className="inline-block bg-[#14532D] border border-[#FBBF24] text-[#FEF3C7] px-2.5 py-0.5 rounded-full text-xs sm:text-sm tracking-wider ml-0.5 group-hover:bg-[#166534] transition-colors">
               COZY-CHRISTMAS
             </span>

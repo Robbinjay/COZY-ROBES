@@ -70,7 +70,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('crypto');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bach_card');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -89,8 +89,16 @@ function CheckoutContent() {
   const [promoSuccess, setPromoSuccess] = useState('');
 
   const isChristmasEligible = cartSubtotal >= 200;
-  const discountAmount =
-    appliedPromo === 'COZY-CHRISTMAS' && isChristmasEligible ? cartSubtotal * 0.1 : 0;
+  const promoDiscountAmount =
+    appliedPromo === 'COZY-CHRISTMAS' && isChristmasEligible
+      ? Math.round(cartSubtotal * 0.1 * 100) / 100
+      : 0;
+  const cryptoDiscountAmount =
+    paymentMethod === 'crypto' ? Math.round(cartSubtotal * 0.15 * 100) / 100 : 0;
+  const discountAmount = Math.min(
+    cartSubtotal,
+    Number((promoDiscountAmount + cryptoDiscountAmount).toFixed(2))
+  );
 
   const isFreeAll = cartSubtotal >= 130;
 
@@ -1000,6 +1008,33 @@ function CheckoutContent() {
           <div className="space-y-4 mb-6">
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'bach_card'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'bach_card'}
+                  onChange={() => setPaymentMethod('bach_card')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Credit / Debit Card (Visa, Mastercard)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Securely processed via Bachs (USD equivalent)
+                  </p>
+                </div>
+              </div>
+              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
+            </label>
+
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
                 paymentMethod === 'bank_transfer'
                   ? 'bg-[#FAF8F5] border-[#8C6A54]'
                   : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
@@ -1039,11 +1074,17 @@ function CheckoutContent() {
                   onChange={() => setPaymentMethod('crypto')}
                 />
                 <div>
-                  <p className="text-xs font-bold text-[#2B2623]">
-                    Cryptocurrency (BTC, USDT, ETH, USDC)
-                  </p>
-                  <p className="text-[10px] text-[#736B63]">
-                    Automated on-chain deposit terminal inside checkout
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-bold text-[#2B2623]">
+                      Cryptocurrency (BTC, USDT, ETH, USDC)
+                    </p>
+                    <span className="text-[9px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-[#B91C1C] to-[#166534] text-[#FEF3C7] px-2 py-0.5 rounded-sm border border-[#FBBF24]/60">
+                      🎄 15% OFF Christmas Special
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#3C6E47] font-semibold mt-0.5">
+                    Save {formatPrice(Math.round(cartSubtotal * 0.15 * 100) / 100)} (15% OFF)
+                    automatically • On-chain terminal inside checkout
                   </p>
                 </div>
               </div>
@@ -1082,9 +1123,9 @@ function CheckoutContent() {
 
           <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
             <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Crypto orders display an instant on-chain wallet &amp; QR
-              terminal right here and finalize only after blockchain confirmation. Bank transfers
-              provide payment details upon order placement.
+              <strong>Note:</strong> Card payments are processed securely via Bachs. Crypto orders
+              display an instant on-chain wallet &amp; QR terminal right here and finalize only after
+              blockchain confirmation.
             </p>
           </div>
 
@@ -1101,7 +1142,10 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                Place Order • {formatPrice(total)}
+                {paymentMethod === 'bach_card'
+                  ? 'Proceed to Secure Card Payment • '
+                  : 'Place Order • '}
+                {formatPrice(total)}
               </>
             )}
           </button>
@@ -1181,10 +1225,16 @@ function CheckoutContent() {
               <span>Subtotal</span>
               <span>{formatPrice(cartSubtotal)}</span>
             </div>
-            {discountAmount > 0 && (
+            {promoDiscountAmount > 0 && (
               <div className="flex justify-between text-xs text-[#B86246] font-semibold">
-                <span>Christmas Discount (10%)</span>
-                <span>-{formatPrice(discountAmount)}</span>
+                <span>Christmas Promo (COZY-CHRISTMAS 10%)</span>
+                <span>-{formatPrice(promoDiscountAmount)}</span>
+              </div>
+            )}
+            {cryptoDiscountAmount > 0 && (
+              <div className="flex justify-between text-xs text-[#166534] font-bold">
+                <span>🎄 Christmas Crypto Discount (15% OFF)</span>
+                <span>-{formatPrice(cryptoDiscountAmount)}</span>
               </div>
             )}
             <div className="flex justify-between text-xs text-[#5C554F]">

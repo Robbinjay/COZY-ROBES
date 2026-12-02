@@ -102,6 +102,12 @@ function ConfirmationContent() {
                 <span>Subtotal</span>
                 <span>{formatPrice(order.subtotal)}</span>
               </div>
+              {order.discount > 0 && (
+                <div className="flex justify-between text-xs text-[#166534] font-semibold">
+                  <span>Christmas / Crypto Discount</span>
+                  <span>-{formatPrice(order.discount)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-xs text-[#736B63]">
                 <span>Shipping</span>
                 <span>{order.shippingCost === 0 ? 'FREE' : formatPrice(order.shippingCost)}</span>

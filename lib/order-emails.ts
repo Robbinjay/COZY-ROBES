@@ -74,7 +74,7 @@ export async function sendConfirmedCryptoOrderEmails(order: ServerOrder): Promis
     <h3>Order Summary</h3>
     <ul>${itemsListHtml}</ul>
     <p><strong>Subtotal:</strong> &pound;${Number(order.subtotal || 0).toFixed(2)}</p>
-    ${order.discount > 0 ? `<p><strong>Christmas Discount (COZY-CHRISTMAS):</strong> -&pound;${Number(order.discount).toFixed(2)}</p>` : ''}
+    ${order.discount > 0 ? `<p><strong>Christmas &amp; Crypto Discount:</strong> -&pound;${Number(order.discount).toFixed(2)}</p>` : ''}
     <p><strong>Shipping (${safeShippingLabel}):</strong> &pound;${Number(order.shippingCost || 0).toFixed(2)}</p>
     <p><strong>Total Paid:</strong> &pound;${Number(order.total || 0).toFixed(2)}</p>
   `;
