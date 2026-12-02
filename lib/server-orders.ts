@@ -16,10 +16,13 @@ export interface ServerOrder {
   orderNumber: string;
   txnId?: string;
   coinSlug?: string;
-  paymentMethod: 'crypto' | 'bank_transfer' | 'bach_card';
+  paymentMethod: 'crypto' | 'bank_transfer' | 'paystack_card';
   paymentStatus: 'pending_payment' | 'paid' | 'expired' | 'failed';
   orderFinalized: boolean;
   paidNotificationSent: boolean;
+  expectedAmountSubunit?: number;
+  chargedCurrency?: string;
+  chargedAmount?: string;
   customerInfo: {
     firstName: string;
     lastName: string;
@@ -127,7 +130,7 @@ export function getServerOrderByTxnId(txnId: string): ServerOrder | undefined {
   return undefined;
 }
 
-export function finalizeCryptoOrder(identifier: string): {
+export function finalizePaidOrder(identifier: string): {
   order: ServerOrder | undefined;
   shouldSendNotification: boolean;
 } {
@@ -153,3 +156,5 @@ export function finalizeCryptoOrder(identifier: string): {
 
   return { order, shouldSendNotification };
 }
+
+export const finalizeCryptoOrder = finalizePaidOrder;
