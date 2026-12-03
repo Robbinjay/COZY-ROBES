@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyBachPayment, getGbpToUsdRate, BachGatewayError } from '@/lib/bach-payments';
+import { verifyBachPayment, getGbpExchangeRate, BachGatewayError } from '@/lib/bach-payments';
 import {
   finalizePaidOrder,
   getServerOrder,
@@ -182,14 +182,16 @@ export async function POST(req: NextRequest) {
         Math.round((Math.max(0, authoritativeSubtotal - authoritativeDiscount) + authoritativeShippingCost) * 100) /
         100;
 
-      const rate = await getGbpToUsdRate();
-      const expectedUsd = Math.round(authoritativeTotalGbp * rate * 100) / 100;
-      const actualUsd = Number(verification.amount);
+      const verifiedCurrency = (verification.currency || 'USD').toUpperCase();
+      const allowedCurrencies = new Set(['USD', 'NGN', 'GHS', 'KES']);
+      const rate = await getGbpExchangeRate(verifiedCurrency);
+      const expectedCharged = Math.round(authoritativeTotalGbp * rate * 100) / 100;
+      const actualCharged = Number(verification.amount);
 
       if (
-        (verification.currency && verification.currency.toUpperCase() !== 'USD') ||
-        !Number.isFinite(actualUsd) ||
-        actualUsd + Math.max(0.5, expectedUsd * 0.08) < expectedUsd
+        !allowedCurrencies.has(verifiedCurrency) ||
+        !Number.isFinite(actualCharged) ||
+        actualCharged + Math.max(0.5, expectedCharged * 0.08) < expectedCharged
       ) {
         return NextResponse.json(
           {

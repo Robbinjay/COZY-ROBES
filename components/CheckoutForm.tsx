@@ -1089,7 +1089,7 @@ function CheckoutContent() {
                     Credit / Debit Card (Visa, Mastercard)
                   </p>
                   <p className="text-[10px] text-[#736B63]">
-                    Securely processed via Bachs (USD equivalent)
+                    Securely processed via Bachs
                   </p>
                 </div>
               </div>
@@ -1181,6 +1181,17 @@ function CheckoutContent() {
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {paymentMethod === 'bach_card' && total > 740 && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 p-4 rounded-sm text-[11px] leading-relaxed mb-6 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p>
+                <strong>Card Order Limit Notice:</strong> Bachs card transactions support up to
+                $1,000 USD (~£750) per order. For larger totals, please split into smaller orders or
+                choose Cryptocurrency (15% OFF) or Bank Transfer.
+              </p>
             </div>
           )}
 
