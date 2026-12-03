@@ -8,6 +8,7 @@ import { formatPrice } from '@/lib/utils';
 import {
   ShoppingBag,
   MapPin,
+  CreditCard,
   Lock,
   ShieldCheck,
   Landmark,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'bank_transfer' | 'crypto';
+type PaymentMethod = 'bank_transfer' | 'crypto' | 'bach_card';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
 
@@ -73,7 +74,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bach_card');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -366,6 +367,79 @@ function CheckoutContent() {
         tax: 0,
         total: total,
       };
+
+      if (paymentMethod === 'bach_card') {
+        const cardOrderData = {
+          ...orderData,
+          paymentMethod: 'Credit / Debit Card (Bachs)',
+        };
+        try {
+          sessionStorage.setItem(PENDING_BACH_ORDER_KEY, JSON.stringify(cardOrderData));
+        } catch {
+          // ignore
+        }
+
+        const sessionRes = await fetch('/api/payments/bach/create-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount: total,
+            currency: 'GBP',
+            customer: {
+              name: `${formData.firstName} ${formData.lastName}`,
+              email: formData.email,
+              phone: formData.phone,
+            },
+            customerInfo: {
+              ...formData,
+              country: 'United Kingdom',
+            },
+            shippingMethod: { label: shippingLabel },
+            reference: orderId,
+            cart: orderData.items,
+            shippingCost,
+            discount: discountAmount,
+          }),
+        });
+
+        const rawSessionText = await sessionRes.text();
+        let sessionData: any = null;
+        try {
+          sessionData = rawSessionText ? JSON.parse(rawSessionText) : null;
+        } catch {
+          throw new Error(
+            sessionRes.ok
+              ? 'Received an unexpected response from the payment server. Please refresh and try again.'
+              : `Payment server is temporarily unavailable (HTTP ${sessionRes.status}). Please refresh the page and try again.`
+          );
+        }
+
+        if (!sessionRes.ok || !sessionData?.success || !sessionData?.checkoutUrl) {
+          throw new Error(
+            sessionData?.error || sessionData?.detail || 'Failed to initialize Bach checkout session'
+          );
+        }
+
+        const parsedUrl = new URL(sessionData.checkoutUrl);
+        if (parsedUrl.protocol !== 'https:') {
+          throw new Error('Invalid Bachs checkout URL protocol.');
+        }
+
+        try {
+          sessionStorage.setItem(
+            PENDING_BACH_ORDER_KEY,
+            JSON.stringify({
+              ...cardOrderData,
+              txnId: sessionData.checkoutId,
+            })
+          );
+        } catch {
+          // ignore
+        }
+
+        window.location.href = parsedUrl.toString();
+        return;
+      }
 
       if (paymentMethod === 'crypto') {
         const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
@@ -990,11 +1064,37 @@ function CheckoutContent() {
 
         <section className="bg-white p-6 rounded-sm border border-[#EAE3D9] shadow-sm">
           <h2 className="text-sm font-serif font-bold text-[#2B2623] mb-4 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-[#8C6A54]" />
+            <CreditCard className="w-4 h-4 text-[#8C6A54]" />
             Payment Method
           </h2>
 
           <div className="space-y-4 mb-6">
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'bach_card'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'bach_card'}
+                  onChange={() => setPaymentMethod('bach_card')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Credit / Debit Card (Visa, Mastercard)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Securely processed via Bachs (USD equivalent)
+                  </p>
+                </div>
+              </div>
+              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
+            </label>
 
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
@@ -1086,9 +1186,9 @@ function CheckoutContent() {
 
           <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
             <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Crypto orders display an instant on-chain wallet &amp; QR
-              terminal right here and finalize only after blockchain confirmation. Bank transfer
-              instructions are sent immediately after placing your order.
+              <strong>Note:</strong> Card payments are processed securely via Bachs. Crypto orders
+              display an instant on-chain wallet &amp; QR terminal right here and finalize only after
+              blockchain confirmation.
             </p>
           </div>
 
@@ -1105,7 +1205,10 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                Place Order • {formatPrice(total)}
+                {paymentMethod === 'bach_card'
+                  ? 'Proceed to Secure Card Payment • '
+                  : 'Place Order • '}
+                {formatPrice(total)}
               </>
             )}
           </button>
