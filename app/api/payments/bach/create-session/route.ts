@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { initializePaystackTransaction, PaystackGatewayError } from '@/lib/paystack';
-import { savePendingServerOrder } from '@/lib/server-orders';
+import { createBachCheckoutSession, BachGatewayError } from '@/lib/bach-payments';
+import { getServerOrder, savePendingServerOrder } from '@/lib/server-orders';
 import { PRODUCTS, DEFAULT_STORE_CONFIG } from '@/lib/store-data';
 
 function resolveBaseUrl(req: NextRequest): string {
@@ -10,7 +10,7 @@ function resolveBaseUrl(req: NextRequest): string {
   const protocol = req.headers.get('x-forwarded-proto') || 'https';
 
   const envUrl = process.env.APP_URL;
-  if (envUrl && !envUrl.includes('localhost')) {
+  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('MY_APP_URL')) {
     return envUrl.replace(/\/+$/, '');
   }
   if (origin && !origin.includes('localhost')) {
@@ -38,14 +38,17 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const {
-      reference,
+      customer,
       customerInfo,
       shippingMethod,
+      reference,
+      cart,
       items,
       discount,
     } = body;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    const rawItems = Array.isArray(cart) ? cart : Array.isArray(items) ? items : [];
+    if (rawItems.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Order must contain at least one valid product.' },
         { status: 400 }
@@ -55,7 +58,7 @@ export async function POST(req: NextRequest) {
     const validatedItems = [];
     let authoritativeSubtotal = 0;
 
-    for (const rawItem of items) {
+    for (const rawItem of rawItems) {
       const qty = Math.floor(Number(rawItem?.quantity));
       if (!Number.isFinite(qty) || qty <= 0 || qty > 100) {
         return NextResponse.json(
@@ -89,7 +92,9 @@ export async function POST(req: NextRequest) {
     authoritativeSubtotal = Math.round(authoritativeSubtotal * 100) / 100;
 
     // Max card discount is COZY-CHRISTMAS 10% on orders >= £200
-    const requestedDiscount = Math.max(0, Number(discount || 0));
+    const parsedDiscount = Number(discount);
+    const requestedDiscount =
+      Number.isFinite(parsedDiscount) && parsedDiscount > 0 ? parsedDiscount : 0;
     const maxAllowedDiscount =
       authoritativeSubtotal >= 200 ? Math.round(authoritativeSubtotal * 0.1 * 100) / 100 : 0;
     const authoritativeDiscount = Math.min(requestedDiscount, maxAllowedDiscount);
@@ -106,10 +111,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const email = String(customerInfo?.email || '').trim();
+    const email = String(customer?.email || customerInfo?.email || '').trim();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
-        { success: false, error: 'A valid customer email is required for Paystack card payment.' },
+        { success: false, error: 'A valid customer email is required for card payment.' },
         { status: 400 }
       );
     }
@@ -119,42 +124,57 @@ export async function POST(req: NextRequest) {
         ? reference.trim()
         : `CCR-${Math.floor(100000 + Math.random() * 900000)}`;
 
+    const existingPaidOrder = getServerOrder(orderNumber);
+    if (existingPaidOrder?.paymentStatus === 'paid' && existingPaidOrder?.orderFinalized) {
+      return NextResponse.json(
+        { success: false, error: 'This order reference has already been paid.' },
+        { status: 409 }
+      );
+    }
+
+    const firstName = String(customerInfo?.firstName || '').trim();
+    const lastName = String(customerInfo?.lastName || '').trim();
+    const customerName =
+      String(customer?.name || `${firstName} ${lastName}`.trim() || 'Valued Customer').trim();
+    const phone = String(customer?.phone || customerInfo?.phone || '+447402233804').trim();
+
     const baseUrl = resolveBaseUrl(req);
-    const callbackUrl = `${baseUrl}/checkout?payment_status=success&order_ref=${encodeURIComponent(orderNumber)}`;
+    const successUrl = `${baseUrl}/checkout?payment_status=success&session_id={checkout_id}&order_ref=${encodeURIComponent(orderNumber)}`;
+    const cancelUrl = `${baseUrl}/checkout?payment_status=cancelled&order_ref=${encodeURIComponent(orderNumber)}`;
 
-    const customerName = `${String(customerInfo?.firstName || '').trim()} ${String(
-      customerInfo?.lastName || ''
-    ).trim()}`.trim() || 'Valued Customer';
-
-    const session = await initializePaystackTransaction({
-      amountGbp: totalGbp,
-      email,
+    const sessionResult = await createBachCheckoutSession({
+      amount: totalGbp,
+      currency: 'GBP',
+      customer: {
+        name: customerName,
+        email,
+        phone,
+      },
       reference: orderNumber,
-      callbackUrl,
-      customerName,
-      phone: String(customerInfo?.phone || '').trim(),
+      successUrl,
+      cancelUrl,
       metadata: {
-        itemsCount: validatedItems.length,
+        itemsCount: String(validatedItems.length),
         shippingCost: authoritativeShippingCost.toFixed(2),
         discount: authoritativeDiscount.toFixed(2),
       },
     });
 
+    const nameParts = customerName.split(/\s+/);
     savePendingServerOrder({
       orderNumber,
-      txnId: session.reference,
-      paymentMethod: 'paystack_card',
+      txnId: sessionResult.checkoutId,
+      paymentMethod: 'bach_card',
       paymentStatus: 'pending_payment',
       orderFinalized: false,
       paidNotificationSent: false,
-      expectedAmountSubunit: session.amountSubunit,
-      chargedCurrency: session.currency,
-      chargedAmount: session.convertedAmount,
+      chargedCurrency: sessionResult.convertedCurrency,
+      chargedAmount: sessionResult.convertedAmount,
       customerInfo: {
-        firstName: String(customerInfo?.firstName || 'Customer'),
-        lastName: String(customerInfo?.lastName || ''),
+        firstName: firstName || nameParts[0] || 'Customer',
+        lastName: lastName || nameParts.slice(1).join(' '),
         email,
-        phone: String(customerInfo?.phone || ''),
+        phone,
         address: String(customerInfo?.address || ''),
         city: String(customerInfo?.city || ''),
         postcode: String(customerInfo?.postcode || ''),
@@ -174,25 +194,22 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      publicKey: session.publicKey,
-      accessCode: session.accessCode,
-      authorizationUrl: session.authorizationUrl,
-      reference: session.reference,
-      amountSubunit: session.amountSubunit,
-      currency: session.currency,
-      convertedAmount: session.convertedAmount,
+      checkoutUrl: sessionResult.checkoutUrl,
+      checkoutId: sessionResult.checkoutId,
+      convertedAmount: sessionResult.convertedAmount,
+      convertedCurrency: sessionResult.convertedCurrency,
     });
   } catch (error: unknown) {
-    if (error instanceof PaystackGatewayError) {
-      console.error(`Paystack Initialize Error [${error.code}]:`, error.message);
+    if (error instanceof BachGatewayError) {
+      console.error(`Bachs Create Session Error [${error.code}]:`, error.message);
       return NextResponse.json(
         { success: false, code: error.code, error: error.message },
         { status: error.status }
       );
     }
 
-    const message = error instanceof Error ? error.message : 'Failed to initialize Paystack checkout';
-    console.error('Paystack Initialize API Error:', error);
+    const message = error instanceof Error ? error.message : 'Failed to create Bach checkout session';
+    console.error('Bachs Create Session API Error:', error);
     return NextResponse.json(
       { success: false, error: message },
       { status: 500 }

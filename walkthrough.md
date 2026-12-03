@@ -1,94 +1,94 @@
 # Security Summary
 
-**Reviewed Files**: 11  
-**Issues Resolved**: 4
+**Reviewed Files**: 9  
+**Issues Resolved**: 5
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
-| Paystack Channel / Currency Handling | `lib/paystack.ts` | 124–198 | Card initialization forced `channels: ['card']` and did not retry on `"No active channel"` responses, causing `POST /api/payments/paystack/initialize` to fail with HTTP 400 when `GBP` or `USD` was unsupported on the merchant's live Paystack account. | High | Fixed | Removed the hardcoded `channels: ['card']` restriction (unless `PAYSTACK_CHANNELS` is explicitly configured) and added `"no active channel"` to the currency fallback list (`GBP` → `USD` → `NGN` → `GHS` → `KES` → `ZAR`). Note: Ensure the **Cards** payment channel is enabled in your Paystack Dashboard under Preferences → Payment Channels. |
-| Server-Side Price & Total Enforcement | `app/api/payments/paystack/initialize/route.ts` | 48–102 | Checkout initialization trusted the client-supplied `amount`, `subtotal`, `discount`, and `shippingCost` values directly instead of recalculating from the store catalog. | High | Fixed | Recalculates item subtotals directly from `PRODUCTS`, caps eligible discounts (`COZY-CHRISTMAS` 10% for orders ≥ £200), computes shipping rates server-side, and stores `expectedAmountSubunit` and `chargedCurrency` for post-payment verification. |
-| Unpaid Card Email Guard & Input Validation | `app/api/checkout/route.ts` | 20–50 | `/api/checkout` only deferred email notifications for crypto orders (not card/Paystack orders) and lacked validation on `customerInfo.email` and `cart`. | Medium | Fixed | Added email and non-empty cart validation (HTTP 400 on invalid input) and extended the deferred-email safeguard to block unpaid `paystack_card` / `card` requests unless `paymentStatus === 'paid'`. |
-| Email Header & HTML Sanitization | `lib/order-emails.ts`, `app/api/checkout/route.ts`, `app/api/contact/route.ts` | 15–17, 102–114, 49–58 | Customer-supplied names, emails, subjects, and order IDs could include newline characters in SMTP `replyTo`/`subject` headers or unescaped HTML in contact emails. | Medium | Fixed | Added `sanitizeEmailHeader` to strip CR/LF characters from SMTP headers and applied `escapeHtml` across all HTML email fields. |
+| Return-URL `{checkout_id}` Resolution & Verification JSON Safety | `components/CheckoutForm.tsx`, `app/api/payments/bach/verify/route.ts` | 51–54, 146–215, 391–406; `verify/route.ts:13–47` | Bachs stores `success_url` literally with `session_id={checkout_id}`; if `{checkout_id}` is not substituted on redirect, `verifyBachPayment("{checkout_id}")` rejected `{}` and failed to confirm a paid customer, and `/api/payments/bach/verify` lacked safe text-to-JSON parsing on the client. | High | Fixed | Saved `checkoutId` inside `pending_bach_order` before redirect, ignored literal `{checkout_id}` template placeholders, resolved `checkoutId` from `order_ref` server-side fallback, and added safe `.text()` + `JSON.parse` handling in `CheckoutForm.tsx`. |
+| Cross-Order Replay & Unvalidated Fallback Reconstruction | `app/api/payments/bach/verify/route.ts` | 48–178 | When `/tmp` order state was absent after a restart, verification reconstructed the order from client-supplied `orderData` without validating catalog prices, currency match, or `verification.reference === orderData.id`, allowing a paid lower-amount session to be substituted. | High | Fixed | Enforced `reference_mismatch` and `currency_mismatch` checks, and updated fallback reconstruction to recalculate subtotal/discount/shipping from `PRODUCTS` and verify paid USD coverage against `getGbpToUsdRate()`. |
+| Payment Status State Strictness | `lib/bach-payments.ts` | 228–256 | `verifyBachPayment` checked `paidStatuses.has(status)` independently of `payment_status` and `charge.status`, and fell back to `params.reference` if `checkout_id` were absent. | Medium | Fixed | Explicitly rejected `failed`, `canceled`, `expired`, `underpaid`, `refunded`, `requires_payment_method`, `requires_action`, and `processing` statuses; required `session.checkout_id` on session creation; and preferred `charge.amount_paid` when checking paid amounts. |
+| Non-Numeric Discount & Paid-Reference Guard | `app/api/payments/bach/create-session/route.ts` | 94–130 | Non-numeric `discount` payloads coerced to `NaN` (breaking total calculation), and already-paid order references were not blocked from re-initialization. | Low | Fixed | Coerced invalid/non-finite discounts to `0` and returned HTTP `409` if the submitted order reference is already finalized and paid. |
+| Missing Bachs Webhook Handler | `app/api/payments/bach/webhook/route.ts`, `.env.example` | New file | Only return-URL verification existed for card payments, with no server-to-server webhook endpoint configured for asynchronous `checkout.completed` or `collection.succeeded` confirmations. | Medium | Fixed | Added `/api/payments/bach/webhook` verifying `X-Bachs-Signature` and `X-Bachs-Timestamp` via `bachs.webhooks.constructEvent`, re-verifying session state via Bachs API, and finalizing orders idempotently. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Paystack Key Isolation | `lib/paystack.ts` | `PAYSTACK_SECRET_KEY` is read strictly on the server via `process.env` and never returned to the browser or committed in code; `pk_`/`sk_` mode parity (live vs. test) is enforced. |
-| Payment Amount & Currency Verification | `app/api/payments/paystack/verify/route.ts`, `app/api/payments/paystack/webhook/route.ts` | Both verification and webhook endpoints re-verify `status === 'success'` against Paystack's API and check `amountSubunit >= expectedAmountSubunit` and matching `chargedCurrency`. |
-| Webhook Authenticity | `app/api/payments/paystack/webhook/route.ts`, `app/api/payments/payerurl/webhook/route.ts` | Paystack webhooks verify `x-paystack-signature` using HMAC-SHA512 with `crypto.timingSafeEqual`; PayerURL webhooks verify HMAC-SHA256 with `crypto.timingSafeEqual`. |
-| Duplicate Email Prevention | `lib/server-orders.ts` | `finalizePaidOrder` atomically checks and sets `paidNotificationSent` before sending Zoho SMTP confirmation emails so parallel verify and webhook calls never double-send. |
+| Bachs API Key Isolation | `lib/bach-payments.ts`, `.env.example` | `BACHS_API_KEY` / `BACH_SECRET_KEY` and `BACHS_WEBHOOK_SECRET` are read strictly on the server via `process.env`, never exposed to browser bundles or logged. |
+| Server-Side Catalog Price Enforcement | `app/api/payments/bach/create-session/route.ts` | Client-supplied `amount`, `subtotal`, and `shippingCost` are ignored; totals are computed exclusively from `PRODUCTS` and `DEFAULT_STORE_CONFIG`, converted to USD via cached FX rate with `"currency": "USD"` included inside `pricing`. |
+| Unpaid Card & Crypto Email Deferral | `app/api/checkout/route.ts`, `lib/server-orders.ts`, `lib/order-emails.ts` | `/api/checkout` skips SMTP dispatch for `bach_card`, `card`, and `crypto` unless `paymentStatus === 'paid'`; `finalizePaidOrder` atomically checks and sets `paidNotificationSent` before sending Zoho confirmation emails; SMTP headers and HTML values pass through `sanitizeEmailHeader` and `escapeHtml`. |
+| Checkout Redirect Protocol Validation | `components/CheckoutForm.tsx` | Verifies `new URL(sessionData.checkoutUrl).protocol === 'https:'` prior to setting `window.location.href`. |
 
 ---
 
 ## PoC Verification
 
-### 1. Paystack Card Initialization Channel & Currency Fallback
+### 1. Live Bachs Card Session Creation & Open Session Guard
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Payment Initialization Failure (`No active channel to process transaction`) |
+| Issue Type | Gateway Connectivity & Payment Verification Gate |
 | Impact | High |
-| Affected File | `lib/paystack.ts:124-198` |
-| Test Scenario | `POST /api/payments/paystack/initialize` with a valid £69.99 Heated Robe cart against the configured live Paystack keys |
+| Affected File | `lib/bach-payments.ts`, `app/api/payments/bach/create-session/route.ts`, `app/api/payments/bach/verify/route.ts` |
+| Test Scenario | Creating a live card checkout session for £69.99 (`prod-cozy-co-robe`) and attempting to verify it prior to customer payment |
 
 #### How It Was Fixed
-Removed the forced `channels: ['card']` restriction and updated `isCurrencyOrChannelUnsupportedError()` in `lib/paystack.ts` to treat `"no active channel"` responses as retryable across supported settlement currencies (`GBP` → `USD` → `NGN`).
+Verified `BACHS_API_KEY` authentication against `https://api.bachs.io/v1/checkout-sessions` with `pricing: { pricing_type: 'fixed', amount, currency: 'USD' }`, `billing_currency: 'USD'`, and `allowed_payment_method_types: ['card']`, and hardened `verifyBachPayment` to fail closed on `requires_payment_method` and other unpaid states.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | `POST /api/payments/paystack/initialize` validates products and calls `initializePaystackTransaction` | Enters currency/channel loop |
-| 2 | `GBP` returns `403 Currency not supported by merchant`; `USD` returns `400 No active channel` | Both caught by `isCurrencyOrChannelUnsupportedError` and loop advances |
-| 3 | `NGN` initializes without forced channel restriction | Paystack returns `200 Authorization URL created` with `access_code` and `authorization_url` |
+| 1 | `POST /api/payments/bach/create-session` validates product catalog price (£69.99 + £9.99 shipping) and calls `createBachCheckoutSession` | Bachs API returns HTTP `200` with `checkout_id` (`chk_...`) and `https://checkout.bachs.io/c/...` |
+| 2 | `POST /api/payments/bach/verify` queries `bachs.checkoutSessions.get(checkoutId)` while session is `open` / `requires_payment_method` | `rejectedStatuses.has('requires_payment_method')` ensures `verified: false` |
+| 3 | Verify route returns HTTP `402` without finalizing order or calling Zoho SMTP | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Paystack card checkout initialization succeeds and returns a valid checkout session (`authorizationUrl`, `accessCode`, `publicKey`, and `reference`).
+**Fix Verified** - Live Bachs API credentials and USD checkout session initialization succeed, while unpaid sessions strictly fail closed at HTTP `402`.
 
 ---
 
-### 2. Server-Side Order Total Integrity
+### 2. Return-URL `{checkout_id}` Placeholder & Cross-Order Replay Defense
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Client-Supplied Price / Amount Tampering |
+| Issue Type | Unreplaced Redirect Parameter & Order Reference Substitution |
 | Impact | High |
-| Affected File | `app/api/payments/paystack/initialize/route.ts:48-102` |
-| Test Scenario | Submitting `amount: 0.01` with `items: [{ productId: "prod-cozy-co-robe", quantity: 1 }]` (£69.99) |
+| Affected File | `components/CheckoutForm.tsx:51-54`, `app/api/payments/bach/verify/route.ts:27-99` |
+| Test Scenario | Submitting `checkoutId: "{checkout_id}"` with `orderRef` from a created session, and attempting to verify a session created for `CCR-A` against `orderData.id: "CCR-B"` |
 
 #### How It Was Fixed
-`POST /api/payments/paystack/initialize` ignores client-supplied `amount` and recalculates `authoritativeSubtotal`, capped `authoritativeDiscount`, `authoritativeShippingCost`, and `totalGbp` from `PRODUCTS` and `DEFAULT_STORE_CONFIG`, persisting `expectedAmountSubunit` for verification.
+`CheckoutForm.tsx` strips `{...}` placeholder strings and retains `txnId` in `pending_bach_order`; `/api/payments/bach/verify` resolves `txnId` server-side via `orderRef`, blocks `verification.reference !== cleanOrderRef` (`reference_mismatch`), and validates fallback `orderData.items` against `PRODUCTS`.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Tampered request arrives at `POST /api/payments/paystack/initialize` | Server ignores client `amount: 0.01` |
-| 2 | Product lookup at `initialize/route.ts:67-70` resolves catalog price £69.99 + £9.99 shipping | Authoritative total set to £79.98 |
-| 3 | Paystack session initialized and saved with `expectedAmountSubunit` for £79.98 | **Handled Safely** |
+| 1 | Return URL arrives with literal `session_id={checkout_id}&order_ref=CCR-...` | `sanitizeCheckoutId` discards `"{checkout_id}"` and resolves `txnId` (`chk_...`) via `getServerOrder(cleanOrderRef)` |
+| 2 | Tampered verify request supplies `orderRef: "CCR-OTHER"` different from session's `reference` | Returns HTTP `400` (`reference_mismatch` / `402` prior to payment) |
+| 3 | Server-restart fallback receives tampered `orderData` items or total | Totals are recomputed from `PRODUCTS` and validated against paid USD amount |
 
 #### Conclusion
-**Fix Verified** - Checkout callers cannot reduce the charged or verified Paystack total below the catalog price.
+**Fix Verified** - Unreplaced `{checkout_id}` query values recover cleanly using `order_ref` and `pending_bach_order`, while mismatched order references and tampered totals are rejected.
 
 ---
 
-### 3. Unpaid Card Email Guard & Webhook Signature Rejection
+### 3. Bachs Webhook Signature Enforcement & Zoho Email Deferral
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Premature Order Email Dispatch / Forged Webhook Request |
+| Issue Type | Forged Webhook Rejection & Premature Email Prevention |
 | Impact | Medium |
-| Affected File | `app/api/checkout/route.ts:34-50`, `app/api/payments/paystack/webhook/route.ts:10` |
-| Test Scenario | `POST /api/checkout` with `paymentMethod: { type: "paystack_card" }` and unpaid status; `POST /api/payments/paystack/webhook` with forged signature `deadbeef` |
+| Affected File | `app/api/payments/bach/webhook/route.ts`, `app/api/checkout/route.ts:38-55` |
+| Test Scenario | Sending an unsigned/forged `POST /api/payments/bach/webhook` request and an unpaid `bach_card` payload to `POST /api/checkout` |
 
 #### How It Was Fixed
-Extended `/api/checkout` deferral checks to `paystack_card`/`card` when `paymentStatus !== 'paid'`, and enforced HMAC-SHA512 `timingSafeEqual` verification on `/api/payments/paystack/webhook`.
+Added `/api/payments/bach/webhook` using `bachs.webhooks.constructEvent` (HMAC-SHA256 `X-Bachs-Signature` + `X-Bachs-Timestamp` with 300s tolerance) and retained the deferred email guard in `/api/checkout` for all `bach_card` / `card` / `crypto` orders with `paymentStatus !== 'paid'`.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Unpaid `paystack_card` payload hits `/api/checkout/route.ts:44` | Returns `emailSkipped: true` without invoking Zoho SMTP |
-| 2 | Forged webhook hits `/api/payments/paystack/webhook/route.ts:10` | `verifyPaystackWebhookSignature` fails and returns HTTP `401` |
-| 3 | Order remains unfinalized and no emails fire | **Handled Safely** |
+| 1 | Forged payload hits `POST /api/payments/bach/webhook` | Rejects cleanly (HTTP `401` when `BACHS_WEBHOOK_SECRET` is configured, or `503` fail-closed when unset) |
+| 2 | Unpaid `bach_card` request hits `POST /api/checkout` | Returns `emailSkipped: true` without invoking Zoho SMTP |
 
 #### Conclusion
-**Fix Verified** - Order confirmation emails are strictly gated behind server-verified Paystack payment or valid HMAC-SHA512 webhooks.
+**Fix Verified** - Forged webhooks and unpaid card checkout requests cannot finalize orders or trigger Zoho confirmation emails.

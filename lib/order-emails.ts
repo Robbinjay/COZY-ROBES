@@ -116,6 +116,7 @@ export async function sendConfirmedCryptoOrderEmails(order: ServerOrder): Promis
 export async function sendConfirmedCardOrderEmails(
   order: ServerOrder,
   paymentMeta?: {
+    gateway?: string;
     reference?: string;
     channel?: string;
     chargedCurrency?: string;
@@ -145,6 +146,9 @@ export async function sendConfirmedCardOrderEmails(
     },
   });
 
+  const gatewayName = paymentMeta?.gateway || 'Bachs';
+  const safeGateway = escapeHtml(gatewayName);
+  const safeGatewayUpper = escapeHtml(gatewayName.toUpperCase());
   const safeOrderNumber = escapeHtml(order.orderNumber);
   const safeRef = escapeHtml(paymentMeta?.reference || order.txnId || order.orderNumber);
   const safeChannel = escapeHtml(paymentMeta?.channel || 'Card');
@@ -171,9 +175,9 @@ export async function sendConfirmedCardOrderEmails(
   const orderSummaryHtml = `
     <h3>Order Details</h3>
     <p><strong>Order Number:</strong> #${safeOrderNumber}</p>
-    <p><strong>Payment Status:</strong> PAID &amp; VERIFIED (PAYSTACK)</p>
-    <p><strong>Payment Method:</strong> Credit / Debit Card via Paystack (${safeChannel})</p>
-    <p><strong>Paystack Reference:</strong> ${safeRef}</p>
+    <p><strong>Payment Status:</strong> PAID &amp; VERIFIED (${safeGatewayUpper})</p>
+    <p><strong>Payment Method:</strong> Credit / Debit Card via ${safeGateway} (${safeChannel})</p>
+    <p><strong>Gateway Reference:</strong> ${safeRef}</p>
     ${safeChargedCurrency && safeChargedAmount && safeChargedCurrency !== 'GBP' ? `<p><strong>Gateway Charge:</strong> ${safeChargedAmount} ${safeChargedCurrency}</p>` : ''}
     <p><strong>Name:</strong> ${safeFullName}</p>
     <p><strong>Email:</strong> ${safeEmail}</p>
@@ -191,14 +195,15 @@ export async function sendConfirmedCardOrderEmails(
   const hdrCardName = sanitizeEmailHeader(`${order.customerInfo.firstName} ${order.customerInfo.lastName}`).replace(/"/g, '');
   const hdrCardEmail = sanitizeEmailHeader(order.customerInfo.email);
   const hdrCardOrderNum = sanitizeEmailHeader(order.orderNumber);
+  const hdrGateway = sanitizeEmailHeader(gatewayName);
 
   await transporter.sendMail({
     from: `"CozyCorobes Store" <${zohoUser}>`,
     to: adminEmail,
     replyTo: `"${hdrCardName}" <${hdrCardEmail}>`,
-    subject: `Paid Order Received #${hdrCardOrderNum} (Card via Paystack)`,
+    subject: `Paid Order Received #${hdrCardOrderNum} (Card via ${hdrGateway})`,
     html: `<h2>New Paid Card Order!</h2>
-           <p>Paystack verified payment for order <strong>#${safeOrderNumber}</strong>.</p>
+           <p>${safeGateway} verified payment for order <strong>#${safeOrderNumber}</strong>.</p>
            ${orderSummaryHtml}`,
   });
 
@@ -208,7 +213,7 @@ export async function sendConfirmedCardOrderEmails(
     subject: `Order Confirmation #${hdrCardOrderNum} - CozyCorobes`,
     html: `<h2>Thank you for your order!</h2>
            <p>Hi ${safeFirstName},</p>
-           <p>Your card payment was verified via Paystack and your order <strong>#${safeOrderNumber}</strong> is now being prepared for shipment.</p>
+           <p>Your card payment was verified via ${safeGateway} and your order <strong>#${safeOrderNumber}</strong> is now being prepared for shipment.</p>
            ${orderSummaryHtml}
            <p>You can track your order anytime on our store. Thank you for shopping with CozyCorobes!</p>`,
   });

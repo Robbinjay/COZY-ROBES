@@ -37,11 +37,11 @@ export async function POST(req: Request) {
     const methodType = String(paymentMethod?.type || '').toLowerCase();
     const isDeferredGateway =
       methodType === 'crypto' ||
-      methodType === 'paystack_card' ||
+      methodType === 'bach_card' ||
       methodType === 'card' ||
       methodLabel.includes('crypto') ||
       methodLabel.includes('payerurl') ||
-      methodLabel.includes('paystack') ||
+      methodLabel.includes('bach') ||
       methodLabel.includes('card');
 
     if (isDeferredGateway && paymentStatus !== 'paid') {

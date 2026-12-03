@@ -4,16 +4,14 @@ import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Image from 'next/image';
 import { useStore } from '@/lib/store-context';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { formatPrice, getWhatsAppCartOrderUrl, WHATSAPP_PHONE_DISPLAY } from '@/lib/utils';
+import { formatPrice } from '@/lib/utils';
 import {
   ShoppingBag,
   MapPin,
-  CreditCard,
   Lock,
   ShieldCheck,
   Landmark,
   Coins,
-  MessageCircle,
   Sparkles,
   Truck,
   Loader2,
@@ -25,64 +23,9 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'bank_transfer' | 'crypto' | 'paystack_card';
+type PaymentMethod = 'bank_transfer' | 'crypto';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
-
-declare global {
-  interface Window {
-    PaystackPop?: new () => {
-      resumeTransaction: (
-        accessCode: string,
-        callbacks?: {
-          onSuccess?: (transaction: { reference?: string }) => void;
-          onCancel?: () => void;
-          onLoad?: () => void;
-          onError?: (error: { message?: string }) => void;
-        }
-      ) => void;
-      newTransaction?: (options: Record<string, unknown>) => void;
-    };
-  }
-}
-
-function loadPaystackInlineScript(): Promise<boolean> {
-  if (typeof window === 'undefined') return Promise.resolve(false);
-  if (typeof window.PaystackPop === 'function') return Promise.resolve(true);
-
-  return new Promise((resolve) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://js.paystack.co/v2/inline.js"]'
-    );
-    if (existing) {
-      const check = setInterval(() => {
-        if (typeof window.PaystackPop === 'function') {
-          clearInterval(check);
-          resolve(true);
-        }
-      }, 100);
-      setTimeout(() => {
-        clearInterval(check);
-        resolve(typeof window.PaystackPop === 'function');
-      }, 4500);
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = 'https://js.paystack.co/v2/inline.js';
-    script.async = true;
-    const timeout = setTimeout(() => resolve(false), 5000);
-    script.onload = () => {
-      clearTimeout(timeout);
-      resolve(typeof window.PaystackPop === 'function');
-    };
-    script.onerror = () => {
-      clearTimeout(timeout);
-      resolve(false);
-    };
-    document.head.appendChild(script);
-  });
-}
 
 interface CryptoSessionData {
   orderNumber: string;
@@ -97,7 +40,7 @@ interface CryptoSessionData {
 }
 
 const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
-const PENDING_PAYSTACK_ORDER_KEY = 'pending_paystack_order';
+const PENDING_BACH_ORDER_KEY = 'pending_bach_order';
 
 function CheckoutContent() {
   const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
@@ -105,11 +48,14 @@ function CheckoutContent() {
   const searchParams = useSearchParams();
 
   const paymentStatus = searchParams.get('payment_status');
-  const paystackReferenceParam =
-    searchParams.get('reference') || searchParams.get('trxref') || searchParams.get('session_id');
+  const rawSessionId = searchParams.get('session_id') || searchParams.get('checkout_id') || '';
+  const sessionId = rawSessionId && !rawSessionId.includes('{') && !rawSessionId.includes('}') ? rawSessionId.trim() : '';
+  const orderRefParam = searchParams.get('order_ref') || '';
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isVerifyingCard, setIsVerifyingCard] = useState(false);
+  const [isVerifyingCard, setIsVerifyingCard] = useState(
+    Boolean(paymentStatus === 'success' && (sessionId || orderRefParam))
+  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(
     paymentStatus === 'cancelled'
@@ -127,7 +73,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('crypto');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -199,70 +145,88 @@ function CheckoutContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  const verifyAndCompletePaystackOrder = useCallback(
-    async (reference: string, explicitOrderData?: any) => {
-      setIsVerifyingCard(true);
-      setCheckoutError(null);
-      try {
-        let orderData = explicitOrderData;
-        if (!orderData) {
-          const rawPending = sessionStorage.getItem(PENDING_PAYSTACK_ORDER_KEY);
-          if (!rawPending) {
-            throw new Error('Pending card order session not found. Please try again.');
-          }
-          orderData = JSON.parse(rawPending);
-        }
-
-        const res = await fetch('/api/payments/paystack/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reference, orderData }),
-        });
-        const data = await res.json();
-
-        if (!res.ok || !data.verified) {
-          throw new Error(data.error || data.message || 'Card payment verification failed');
-        }
-
-        const order = createOrder(
-          {
-            ...orderData,
-            paymentMethod: 'Credit / Debit Card (Paystack)',
-            paymentStatus: 'paid',
-            orderFinalized: true,
-            txnId: reference,
-          },
-          orderData.id
-        );
-        try {
-          sessionStorage.removeItem(PENDING_PAYSTACK_ORDER_KEY);
-        } catch {
-          // ignore
-        }
-
-        router.push(`/order-confirmation?orderId=${order.id}`);
-      } catch (err: any) {
-        console.error('Paystack Verification Error:', err);
-        setCancelMessage(err.message || 'Card payment verification failed.');
-        setIsVerifyingCard(false);
-        setIsSubmitting(false);
-      }
-    },
-    [createOrder, router]
-  );
-
-  // Handle return from Paystack hosted callback redirect
+  // Handle return from Bachs card payment gateway
   useEffect(() => {
-    if (
-      paystackReferenceParam &&
-      (paymentStatus === 'success' || Boolean(searchParams.get('trxref')) || Boolean(searchParams.get('reference')))
-    ) {
+    if (paymentStatus === 'success' && (sessionId || orderRefParam)) {
+      const verifyBachOrder = async () => {
+        setIsVerifyingCard(true);
+        setCheckoutError(null);
+        try {
+          let orderData: any = null;
+          try {
+            const rawPending = sessionStorage.getItem(PENDING_BACH_ORDER_KEY);
+            if (rawPending) {
+              orderData = JSON.parse(rawPending);
+            }
+          } catch {
+            // fallback to server lookup via orderRefParam / sessionId
+          }
+
+          const resolvedCheckoutId = sessionId || orderData?.txnId || '';
+          const resolvedOrderRef = orderRefParam || orderData?.id || '';
+
+          const res = await fetch('/api/payments/bach/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              checkoutId: resolvedCheckoutId,
+              orderRef: resolvedOrderRef,
+              orderData,
+            }),
+          });
+
+          const rawText = await res.text();
+          let data: any = null;
+          try {
+            data = rawText ? JSON.parse(rawText) : null;
+          } catch {
+            throw new Error(
+              res.ok
+                ? 'Unexpected verification response from payment server.'
+                : `Payment verification unavailable (HTTP ${res.status}). Please refresh to retry.`
+            );
+          }
+
+          if (!res.ok || !data?.verified) {
+            throw new Error(data?.error || data?.message || 'Card payment verification failed');
+          }
+
+          const verifiedOrderSource = orderData || data.order;
+          if (!verifiedOrderSource?.id) {
+            throw new Error('Verified order details could not be restored.');
+          }
+
+          const order = createOrder(
+            {
+              ...verifiedOrderSource,
+              paymentMethod: 'Credit / Debit Card (Bachs)',
+              paymentStatus: 'paid',
+              orderFinalized: true,
+              txnId: data.checkoutId || resolvedCheckoutId,
+            },
+            verifiedOrderSource.id
+          );
+          try {
+            sessionStorage.removeItem(PENDING_BACH_ORDER_KEY);
+          } catch {
+            // ignore
+          }
+
+          router.push(`/order-confirmation?orderId=${order.id}`);
+        } catch (err: any) {
+          console.error('Bachs Verification Error:', err);
+          setCancelMessage(err.message || 'Card payment verification failed.');
+          setIsVerifyingCard(false);
+          setIsSubmitting(false);
+        }
+      };
+
       const timer = setTimeout(() => {
-        verifyAndCompletePaystackOrder(paystackReferenceParam);
+        verifyBachOrder();
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [paymentStatus, paystackReferenceParam, searchParams, verifyAndCompletePaystackOrder]);
+  }, [paymentStatus, sessionId, orderRefParam, createOrder, router]);
 
   // Live 20-minute countdown timer derived from expires_at
   useEffect(() => {
@@ -402,73 +366,6 @@ function CheckoutContent() {
         tax: 0,
         total: total,
       };
-
-      if (paymentMethod === 'paystack_card') {
-        const cardOrderData = {
-          ...orderData,
-          paymentMethod: 'Credit / Debit Card (Paystack)',
-        };
-        try {
-          sessionStorage.setItem(PENDING_PAYSTACK_ORDER_KEY, JSON.stringify(cardOrderData));
-        } catch {
-          // ignore
-        }
-
-        const sessionRes = await fetch('/api/payments/paystack/initialize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            amount: total,
-            reference: orderId,
-            customerInfo: {
-              ...formData,
-              country: 'United Kingdom',
-            },
-            shippingMethod: { label: shippingLabel },
-            items: orderData.items,
-            subtotal: cartSubtotal,
-            discount: discountAmount,
-            shippingCost,
-          }),
-        });
-
-        const sessionData = await sessionRes.json();
-        if (!sessionRes.ok || !sessionData.success || !sessionData.authorizationUrl) {
-          throw new Error(
-            sessionData.error || sessionData.message || 'Failed to initialize Paystack card checkout'
-          );
-        }
-
-        const scriptReady = await loadPaystackInlineScript();
-        if (scriptReady && typeof window.PaystackPop === 'function' && sessionData.accessCode) {
-          try {
-            const popup = new window.PaystackPop();
-            popup.resumeTransaction(sessionData.accessCode, {
-              onSuccess: (trx) => {
-                verifyAndCompletePaystackOrder(trx?.reference || sessionData.reference, cardOrderData);
-              },
-              onCancel: () => {
-                setCancelMessage('Card payment was cancelled. You can retry or select another payment method below.');
-                setIsSubmitting(false);
-              },
-              onError: (err) => {
-                setCheckoutError(err?.message || 'Card payment failed. Please try again.');
-                setIsSubmitting(false);
-              },
-            });
-            return;
-          } catch (popupErr) {
-            console.warn('Paystack Inline popup fallback to redirect:', popupErr);
-          }
-        }
-
-        const parsedAuthUrl = new URL(sessionData.authorizationUrl);
-        if (parsedAuthUrl.protocol !== 'https:') {
-          throw new Error('Invalid Paystack authorization URL protocol.');
-        }
-        window.location.href = parsedAuthUrl.toString();
-        return;
-      }
 
       if (paymentMethod === 'crypto') {
         const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
@@ -640,7 +537,7 @@ function CheckoutContent() {
         <div className="space-y-2">
           <h2 className="text-2xl font-serif font-bold text-[#2B2623]">Verifying Card Payment...</h2>
           <p className="text-sm text-[#736B63]">
-            Please wait while we confirm your card payment securely with Paystack.
+            Please wait while we confirm your card payment securely with Bachs.
           </p>
         </div>
       </div>
@@ -1093,38 +990,12 @@ function CheckoutContent() {
 
         <section className="bg-white p-6 rounded-sm border border-[#EAE3D9] shadow-sm">
           <h2 className="text-sm font-serif font-bold text-[#2B2623] mb-4 flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-[#8C6A54]" />
+            <Lock className="w-4 h-4 text-[#8C6A54]" />
             Payment Method
           </h2>
 
-          <div className="bg-[#EBF7EE] p-4 rounded-sm border border-[#CDE9D2] space-y-2.5 mb-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#1E7E34] uppercase tracking-wider">
-                <MessageCircle className="w-4 h-4 fill-[#1E7E34] text-[#1E7E34]" />
-                <span>WhatsApp Live Support &amp; Order Placement</span>
-              </div>
-              <span className="text-[10px] font-bold bg-[#25D366] text-white px-2 py-0.5 rounded-full">
-                Online
-              </span>
-            </div>
-            <p className="text-[11px] text-[#2B5435] leading-relaxed">
-              Prefer to place your order directly via WhatsApp or need help? Chat with our team at{' '}
-              <strong>{WHATSAPP_PHONE_DISPLAY}</strong> to complete your order and confirm payment
-              details.
-            </p>
-            <a
-              id="checkout-whatsapp-btn"
-              href={getWhatsAppCartOrderUrl(cart, total)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 w-full bg-[#25D366] hover:bg-[#20ba59] text-white text-xs font-bold uppercase tracking-wider py-3 px-4 rounded-xs transition-colors cursor-pointer shadow-xs"
-            >
-              <MessageCircle className="w-4 h-4 fill-white" />
-              <span>Place Order via WhatsApp ({WHATSAPP_PHONE_DISPLAY})</span>
-            </a>
-          </div>
-
           <div className="space-y-4 mb-6">
+
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
                 paymentMethod === 'bank_transfer'
@@ -1215,9 +1086,9 @@ function CheckoutContent() {
 
           <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
             <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Bank transfers include instructions immediately after placing your
-              order. Crypto orders display an instant on-chain wallet &amp; QR terminal right here and
-              finalize only after blockchain confirmation.
+              <strong>Note:</strong> Crypto orders display an instant on-chain wallet &amp; QR
+              terminal right here and finalize only after blockchain confirmation. Bank transfer
+              instructions are sent immediately after placing your order.
             </p>
           </div>
 
@@ -1234,10 +1105,7 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {paymentMethod === 'paystack_card'
-                  ? 'Proceed to Secure Card Payment • '
-                  : 'Place Order • '}
-                {formatPrice(total)}
+                Place Order • {formatPrice(total)}
               </>
             )}
           </button>
