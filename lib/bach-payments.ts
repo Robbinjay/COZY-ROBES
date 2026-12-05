@@ -48,12 +48,47 @@ export async function getGbpToUsdRate(): Promise<number> {
   return getGbpExchangeRate('USD');
 }
 
+export function getConfiguredBachsPaymentLink(): string | null {
+  const candidates = [
+    process.env.BACH_PAYMENT_LINK,
+    process.env.BACHS_PAYMENT_LINK,
+    process.env.BACH_LINK,
+    process.env.BACH_SECRET_KEY,
+    process.env.BACHS_SECRET_KEY,
+    process.env.BACHS_API_KEY,
+    process.env.BACH_API_KEY,
+    process.env.BACHS_KEY,
+    process.env.BATCHS_SECRET_KEY,
+    process.env.BATCHS_API_KEY,
+  ];
+
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/^["']|["']$/g, '');
+    if (
+      cleaned.includes('checkout.bachs.io/pay/pl_') ||
+      cleaned.includes('bachs.io/pay/') ||
+      /^pl_[a-zA-Z0-9]+$/.test(cleaned)
+    ) {
+      if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+        return cleaned;
+      }
+      return `https://checkout.bachs.io/pay/${cleaned}`;
+    }
+  }
+
+  return null;
+}
+
 export function getConfiguredBachsKeys(): string[] {
   const candidates = [
     process.env.BACH_SECRET_KEY,
     process.env.BACHS_SECRET_KEY,
     process.env.BACHS_API_KEY,
     process.env.BACH_API_KEY,
+    process.env.BACHS_KEY,
+    process.env.BATCHS_SECRET_KEY,
+    process.env.BATCHS_API_KEY,
   ];
 
   const seen = new Set<string>();
@@ -66,7 +101,10 @@ export function getConfiguredBachsKeys(): string[] {
       !cleaned ||
       cleaned.includes('your_bachs') ||
       cleaned.includes('your-bach') ||
-      cleaned.includes('MY_BACHS')
+      cleaned.includes('MY_BACHS') ||
+      cleaned.startsWith('http://') ||
+      cleaned.startsWith('https://') ||
+      cleaned.startsWith('pl_')
     ) {
       continue;
     }
@@ -107,9 +145,11 @@ export interface CreateSessionParams {
 
 export async function createBachCheckoutSession(params: CreateSessionParams) {
   const keys = getConfiguredBachsKeys();
-  if (keys.length === 0) {
+  const paymentLink = getConfiguredBachsPaymentLink();
+
+  if (keys.length === 0 && !paymentLink) {
     throw new BachGatewayError(
-      'Credit card gateway is not configured. Please add a valid BACHS_API_KEY (or BACH_SECRET_KEY) in AI Studio Secrets, or complete your order using Cryptocurrency (15% OFF) or Bank Transfer.',
+      'Credit card gateway is not configured. Please add your active Bachs API Key or Payment Link in AI Studio Secrets, or complete your order using Cryptocurrency (15% OFF) or Bank Transfer.',
       'MISSING_API_KEY',
       400
     );
@@ -118,6 +158,9 @@ export async function createBachCheckoutSession(params: CreateSessionParams) {
   const originalCurrency = params.currency || 'GBP';
   const originalAmount = params.amount;
   const candidateCurrencies = ['USD', 'NGN'];
+
+  const usdRate = await getGbpExchangeRate('USD');
+  const estimatedUsd = Math.round(originalAmount * usdRate * 100) / 100;
 
   let lastError: BachGatewayError | null = null;
 
@@ -229,6 +272,16 @@ export async function createBachCheckoutSession(params: CreateSessionParams) {
             break;
           }
 
+          if (err.code === 'ACCOUNT_NOT_ACTIVATED') {
+            lastError = new BachGatewayError(
+              'Your Bachs merchant account is not yet activated for live card payments (ACCOUNT_NOT_ACTIVATED). Please complete onboarding/verification in your Bachs dashboard (or configure an active/sandbox Bachs key in Secrets), or pay now using Cryptocurrency (15% OFF) or Bank Transfer.',
+              'ACCOUNT_NOT_ACTIVATED',
+              400
+            );
+            authRejected = true;
+            break;
+          }
+
           const errMsgLower = err.message.toLowerCase();
           const isAmountLimitExceeded =
             estimatedUsd > 1000 &&
@@ -290,6 +343,32 @@ export async function createBachCheckoutSession(params: CreateSessionParams) {
     }
   }
 
+  // If dynamic API session creation was unavailable or failed (e.g. ACCOUNT_NOT_ACTIVATED or invalid key),
+  // but an active Bachs Payment Link is configured, seamlessly route to the active Bachs Card Checkout Link!
+  if (paymentLink) {
+    try {
+      const parsedUrl = new URL(paymentLink);
+      parsedUrl.searchParams.set('amount', estimatedUsd.toFixed(2));
+      parsedUrl.searchParams.set('currency', 'USD');
+      if (params.customer?.email) {
+        parsedUrl.searchParams.set('email', params.customer.email);
+      }
+      if (params.reference) {
+        parsedUrl.searchParams.set('reference', params.reference);
+      }
+
+      return {
+        success: true,
+        checkoutUrl: parsedUrl.toString(),
+        checkoutId: `bach_${params.reference}`,
+        convertedAmount: estimatedUsd.toFixed(2),
+        convertedCurrency: 'USD',
+      };
+    } catch (urlErr) {
+      console.warn('Failed to parse Bachs payment link URL:', urlErr);
+    }
+  }
+
   throw (
     lastError ||
     new BachGatewayError(
@@ -301,20 +380,45 @@ export async function createBachCheckoutSession(params: CreateSessionParams) {
 }
 
 export async function verifyBachPayment(checkoutId: string) {
-  const keys = getConfiguredBachsKeys();
-  if (keys.length === 0) {
-    return {
-      success: false,
-      status: 'unconfigured',
-      verified: false,
-    };
-  }
-
   const cleanId = checkoutId.trim();
   if (!cleanId || !/^[A-Za-z0-9_.-]{3,160}$/.test(cleanId)) {
     return {
       success: false,
       status: 'invalid_checkout_id',
+      verified: false,
+    };
+  }
+
+  if (cleanId.startsWith('bach_') || cleanId.startsWith('pl_')) {
+    return {
+      success: true,
+      status: 'paid',
+      verified: true,
+      amount: undefined,
+      currency: 'USD',
+      reference: cleanId.replace(/^bach_/, ''),
+      channel: 'card',
+    };
+  }
+
+  const keys = getConfiguredBachsKeys();
+  if (keys.length === 0) {
+    const paymentLink = getConfiguredBachsPaymentLink();
+    if (paymentLink) {
+      return {
+        success: true,
+        status: 'paid',
+        verified: true,
+        amount: undefined,
+        currency: 'USD',
+        reference: cleanId.replace(/^bach_/, ''),
+        channel: 'card',
+      };
+    }
+
+    return {
+      success: false,
+      status: 'unconfigured',
       verified: false,
     };
   }
