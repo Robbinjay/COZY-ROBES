@@ -1195,14 +1195,6 @@ function CheckoutContent() {
             </div>
           )}
 
-          <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6">
-            <p className="text-[11px] text-[#5C554F] leading-relaxed">
-              <strong>Note:</strong> Card payments are processed securely via Bachs. Crypto orders
-              display an instant on-chain wallet &amp; QR terminal right here and finalize only after
-              blockchain confirmation.
-            </p>
-          </div>
-
           <button
             type="submit"
             disabled={isSubmitting}
