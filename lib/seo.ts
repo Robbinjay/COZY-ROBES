@@ -25,8 +25,8 @@ export function getOrganizationSchema() {
       addressCountry: 'GB',
     },
     sameAs: [
-      'https://instagram.com/cozycorobes',
-      'https://pinterest.com/cozycorobes',
+      'https://www.instagram.com/cozyrobes_',
+      'https://www.tiktok.com/@cozyrobes_',
     ],
   };
 }
@@ -39,7 +39,7 @@ export function getWebsiteSchema() {
     url: SITE_URL,
     potentialAction: {
       '@type': 'SearchAction',
-      target: `${SITE_URL}/search?q={search_term_string}`,
+      target: `${SITE_URL}/shop?q={search_term_string}`,
       'query-input': 'required name=search_term_string',
     },
   };

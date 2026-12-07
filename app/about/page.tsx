@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { Heart, Sparkles, Shield, Coffee, ArrowRight } from 'lucide-react';
 import { getOrganizationSchema } from '@/lib/seo';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'About CozyCorobes | UK Heated Robes & Wearable Warmth Specialists',
@@ -17,7 +18,23 @@ export const metadata: Metadata = {
     title: 'About CozyCorobes | UK Heated Robes & Wearable Warmth Specialists',
     description:
       'We engineer premium, ultra-soft electric heated bathrobes and cozy loungewear designed to bring gentle radiant warmth into modern homes.',
+    url: `${SITE_URL}/about`,
     type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/about_hero.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes UK Heated Robes Living Room',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'About CozyCorobes | UK Heated Robes & Wearable Warmth Specialists',
+    description:
+      'Discover the story behind CozyCorobes heated bathrobes and cozy loungewear designed for British homes.',
+    images: [`${SITE_URL}/images/about_hero.jpg`],
   },
 };
 

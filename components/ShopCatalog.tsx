@@ -7,13 +7,15 @@ import { SlidersHorizontal, ArrowUpDown, X } from 'lucide-react';
 
 interface ShopCatalogProps {
   initialProducts: Product[];
+  initialQuery?: string;
 }
 
-export default function ShopCatalog({ initialProducts }: ShopCatalogProps) {
+export default function ShopCatalog({ initialProducts, initialQuery = '' }: ShopCatalogProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedColor, setSelectedColor] = useState<string>('all');
   const [sortBy, setSortBy] = useState<string>('featured');
   const [maxPrice, setMaxPrice] = useState<number>(200);
+  const [searchQuery, setSearchQuery] = useState<string>(initialQuery);
 
   // Extract all unique categories and colors
   const categories = [
@@ -23,8 +25,17 @@ export default function ShopCatalog({ initialProducts }: ShopCatalogProps) {
   ];
 
   const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return initialProducts
       .filter((p) => {
+        if (q) {
+          const matchesQuery =
+            p.name.toLowerCase().includes(q) ||
+            p.tagline.toLowerCase().includes(q) ||
+            p.description.toLowerCase().includes(q) ||
+            p.category.toLowerCase().includes(q);
+          if (!matchesQuery) return false;
+        }
         if (selectedCategory !== 'all' && p.category !== selectedCategory) {
           return false;
         }
@@ -42,16 +53,22 @@ export default function ShopCatalog({ initialProducts }: ShopCatalogProps) {
         if (sortBy === 'newest') return (b.isNewArrival ? 1 : 0) - (a.isNewArrival ? 1 : 0);
         return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       });
-  }, [initialProducts, selectedCategory, selectedColor, maxPrice, sortBy]);
+  }, [initialProducts, searchQuery, selectedCategory, selectedColor, maxPrice, sortBy]);
 
   const resetFilters = () => {
     setSelectedCategory('all');
     setSelectedColor('all');
     setMaxPrice(200);
     setSortBy('featured');
+    setSearchQuery('');
   };
 
-  const hasActiveFilters = selectedCategory !== 'all' || selectedColor !== 'all' || maxPrice < 200 || sortBy !== 'featured';
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    selectedCategory !== 'all' ||
+    selectedColor !== 'all' ||
+    maxPrice < 200 ||
+    sortBy !== 'featured';
 
   return (
     <div className="space-y-8">

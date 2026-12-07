@@ -7,6 +7,7 @@ import Breadcrumbs from '@/components/Breadcrumbs';
 import ProductCard from '@/components/ProductCard';
 import { ArrowRight, ChevronDown, CheckCircle2 } from 'lucide-react';
 import { getFaqSchema, getCollectionSchema } from '@/lib/seo';
+import { SITE_URL } from '@/lib/site-url';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -26,6 +27,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: 'Collection Not Found | CozyCorobes' };
   }
 
+  const heroImageUrl = collection.heroImage.startsWith('http')
+    ? collection.heroImage
+    : `${SITE_URL}${collection.heroImage}`;
+
   return {
     title: collection.metaTitle,
     description: collection.metaDescription,
@@ -35,15 +40,22 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title: collection.metaTitle,
       description: collection.metaDescription,
+      url: `${SITE_URL}/collections/${collection.slug}`,
       type: 'website',
       images: [
         {
-          url: collection.heroImage,
+          url: heroImageUrl,
           width: 1200,
           height: 630,
           alt: collection.title,
         },
       ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: collection.metaTitle,
+      description: collection.metaDescription,
+      images: [heroImageUrl],
     },
   };
 }

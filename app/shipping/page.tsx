@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { Truck, Clock, ShieldCheck, Globe, PackageCheck, Mail } from 'lucide-react';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Shipping Policy & Delivery Information | CozyCorobes',
@@ -10,6 +11,28 @@ export const metadata: Metadata = {
     'Learn about CozyCorobes order processing times, standard and express shipping options, delivery windows, and parcel tracking.',
   alternates: {
     canonical: '/shipping',
+  },
+  openGraph: {
+    title: 'Shipping Policy & Delivery Information | CozyCorobes',
+    description:
+      'Learn about CozyCorobes order processing times, standard and express shipping options, delivery windows, and parcel tracking.',
+    url: `${SITE_URL}/shipping`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes UK Delivery & Shipping',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Shipping Policy & Delivery Information | CozyCorobes',
+    description:
+      'UK delivery rates, dispatch schedules, and parcel tracking information for CozyCorobes.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

@@ -35,9 +35,6 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: '/',
-  },
   openGraph: {
     title: 'CozyCorobes UK – Warmth You Can Wear | Premium Heated Robes',
     description:
@@ -86,7 +83,6 @@ export default function RootLayout({
   return (
     <html lang="en-GB" className="h-full">
       <head>
-        <link rel="icon" href="/favicon.ico" sizes="any" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgSchema) }}

@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { BLOG_POSTS } from '@/lib/store-data';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { Calendar, Clock, ArrowRight } from 'lucide-react';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Cozy Living Blog & Guides | CozyCorobes',
@@ -12,6 +13,28 @@ export const metadata: Metadata = {
     'Helpful guides on heated robe care, winter warmth tips, staying cozy while working from home, and choosing the right heated apparel.',
   alternates: {
     canonical: '/blog',
+  },
+  openGraph: {
+    title: 'Cozy Living Blog & Guides | CozyCorobes',
+    description:
+      'Helpful guides on heated robe care, winter warmth tips, staying cozy while working from home, and choosing the right heated apparel.',
+    url: `${SITE_URL}/blog`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'The Cozy Living Journal by CozyCorobes',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Cozy Living Blog & Guides | CozyCorobes',
+    description:
+      'Practical buying guides, washing walkthroughs, and tips for warm UK living.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

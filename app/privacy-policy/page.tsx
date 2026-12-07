@@ -1,12 +1,33 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy | CozyCorobes',
   description: 'Understand how CozyCorobes collects, protects, and handles your personal information.',
   alternates: {
     canonical: '/privacy-policy',
+  },
+  openGraph: {
+    title: 'Privacy Policy | CozyCorobes',
+    description: 'Understand how CozyCorobes collects, protects, and handles your personal information under UK GDPR.',
+    url: `${SITE_URL}/privacy-policy`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes Privacy Policy',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Privacy Policy | CozyCorobes',
+    description: 'Understand how CozyCorobes collects, protects, and handles your personal information.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

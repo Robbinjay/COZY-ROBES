@@ -1,12 +1,33 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import Breadcrumbs from '@/components/Breadcrumbs';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Terms and Conditions | CozyCorobes',
   description: 'Review terms of purchase, product usage guidelines, and warranty limitations for CozyCorobes.',
   alternates: {
     canonical: '/terms-and-conditions',
+  },
+  openGraph: {
+    title: 'Terms and Conditions | CozyCorobes',
+    description: 'Review terms of purchase, product usage guidelines, and warranty limitations for CozyCorobes.',
+    url: `${SITE_URL}/terms-and-conditions`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes Terms and Conditions',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Terms and Conditions | CozyCorobes',
+    description: 'Review terms of purchase, product usage guidelines, and warranty limitations for CozyCorobes.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

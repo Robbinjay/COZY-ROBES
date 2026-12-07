@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -23,6 +24,15 @@ import SalesNotificationPopup from '@/components/SalesNotificationPopup';
 import ChristmasSaleBanner from '@/components/ChristmasSaleBanner';
 import { getFaqSchema } from '@/lib/seo';
 import { formatPrice } from '@/lib/utils';
+
+export const metadata: Metadata = {
+  title: 'CozyCorobes UK – Warmth You Can Wear | Heated Robes',
+  description:
+    'Wrap yourself in everyday comfort with soft, cozy electric heated robes, foot warmers, and plush loungewear designed for chilly British evenings.',
+  alternates: {
+    canonical: '/',
+  },
+};
 
 export default function HomePage() {
   const featuredProduct = PRODUCTS.find((p) => p.slug === 'cozy-co-robes') || PRODUCTS[0];

@@ -5,6 +5,7 @@ import { FAQ_ITEMS } from '@/lib/store-data';
 import FaqAccordion from '@/components/FaqAccordion';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { getFaqSchema } from '@/lib/seo';
+import { SITE_URL } from '@/lib/site-url';
 import { Mail, MessageSquare } from 'lucide-react';
 
 export const metadata: Metadata = {
@@ -13,6 +14,28 @@ export const metadata: Metadata = {
     'Find answers to common questions about CozyCorobes heated robes, heating controls, washing instructions, shipping times, returns, and warranties.',
   alternates: {
     canonical: '/faq',
+  },
+  openGraph: {
+    title: 'Frequently Asked Questions | CozyCorobes Help Center',
+    description:
+      'Find answers to common questions about CozyCorobes heated robes, heating controls, washing instructions, shipping times, returns, and warranties.',
+    url: `${SITE_URL}/faq`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes Frequently Asked Questions',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Frequently Asked Questions | CozyCorobes Help Center',
+    description:
+      'Answers about CozyCorobes heated robes, washing instructions, shipping times, returns, and warranties.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

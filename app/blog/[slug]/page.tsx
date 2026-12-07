@@ -7,6 +7,7 @@ import Markdown from 'react-markdown';
 import { BLOG_POSTS, PRODUCTS } from '@/lib/store-data';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { getArticleSchema } from '@/lib/seo';
+import { SITE_URL } from '@/lib/site-url';
 import { Calendar, Clock, ArrowLeft, ArrowRight, ChevronRight, Sparkles } from 'lucide-react';
 
 interface Props {
@@ -29,6 +30,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const title = post.seoTitle || `${post.title} | CozyCorobes Living`;
   const description = post.metaDescription || post.excerpt;
+  const coverImageUrl = post.coverImage.startsWith('http')
+    ? post.coverImage
+    : `${SITE_URL}${post.coverImage}`;
 
   return {
     title,
@@ -39,18 +43,25 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title,
       description,
+      url: `${SITE_URL}/blog/${post.slug}`,
       type: 'article',
       publishedTime: post.publishedDate,
       modifiedTime: post.updatedDate,
       authors: [post.author],
       images: [
         {
-          url: post.coverImage,
+          url: coverImageUrl,
           width: 1200,
           height: 630,
           alt: post.title,
         },
       ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [coverImageUrl],
     },
   };
 }

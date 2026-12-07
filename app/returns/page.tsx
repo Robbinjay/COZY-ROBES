@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { RotateCcw, ShieldCheck, CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
   title: 'Returns & 30-Day Cozy Trial Policy | CozyCorobes',
@@ -10,6 +11,28 @@ export const metadata: Metadata = {
     'Review our 30-day return window, condition guidelines, hassle-free exchanges, and refund instructions.',
   alternates: {
     canonical: '/returns',
+  },
+  openGraph: {
+    title: 'Returns & 30-Day Cozy Trial Policy | CozyCorobes',
+    description:
+      'Review our 30-day return window, condition guidelines, hassle-free exchanges, and refund instructions.',
+    url: `${SITE_URL}/returns`,
+    type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'CozyCorobes 30-Day Cozy Trial & Returns Policy',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Returns & 30-Day Cozy Trial Policy | CozyCorobes',
+    description:
+      'Review our 30-day return window, exchanges, and 1-year hardware warranty instructions.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 

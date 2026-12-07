@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { PRODUCTS } from '@/lib/store-data';
 import ProductDetailClient from '@/components/ProductDetailClient';
 import Breadcrumbs from '@/components/Breadcrumbs';
-import { getProductSchema, getBreadcrumbSchema } from '@/lib/seo';
+import { getProductSchema } from '@/lib/seo';
 
 import { SITE_URL } from '@/lib/site-url';
 
@@ -41,6 +41,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const metaTitle = `${product.name} | Heated Wearable Robe & Loungewear UK | CozyCorobes`;
   const metaDesc = product.description.slice(0, 155);
+  const ogImageUrl = product.images[0].startsWith('http')
+    ? product.images[0]
+    : `${SITE_URL}${product.images[0]}`;
 
   return {
     title: metaTitle,
@@ -52,16 +55,21 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: metaTitle,
       description: metaDesc,
       url: `${SITE_URL}/products/${product.slug}`,
+      type: 'website',
       images: [
         {
-          url: product.images[0].startsWith('http')
-            ? product.images[0]
-            : `${SITE_URL}${product.images[0]}`,
+          url: ogImageUrl,
           width: 1200,
           height: 900,
           alt: product.name,
         },
       ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: metaTitle,
+      description: metaDesc,
+      images: [ogImageUrl],
     },
   };
 }
@@ -76,12 +84,6 @@ export default async function ProductPage({ params }: Props) {
 
   const relatedProducts = PRODUCTS.filter((p) => p.id !== product.id).slice(0, 3);
   const productSchema = getProductSchema(product);
-  const breadcrumbItems = [
-    { name: 'Home', url: '/' },
-    { name: 'Shop All', url: '/shop' },
-    { name: product.name, url: `/products/${product.slug}` },
-  ];
-  const breadcrumbSchema = getBreadcrumbSchema(breadcrumbItems);
 
   return (
     <div className="bg-[#FAF8F5] min-h-screen py-8 sm:py-12">
@@ -92,15 +94,10 @@ export default async function ProductPage({ params }: Props) {
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
         />
-        {/* Schema.org Breadcrumbs structured data */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
-        />
 
         <Breadcrumbs
           items={[
-            { name: 'Shop', url: '/shop' },
+            { name: 'Shop All', url: '/shop' },
             { name: product.name, url: `/products/${product.slug}` },
           ]}
         />

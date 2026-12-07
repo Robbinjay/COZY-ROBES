@@ -10,6 +10,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: '/account',
   },
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 export default function AccountPage() {

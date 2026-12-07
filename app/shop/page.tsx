@@ -5,6 +5,7 @@ import { PRODUCTS } from '@/lib/store-data';
 import ShopCatalog from '@/components/ShopCatalog';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { getCatalogSchema } from '@/lib/seo';
+import { SITE_URL } from '@/lib/site-url';
 import { ShieldCheck, Truck, RotateCcw, ArrowRight } from 'lucide-react';
 
 export const metadata: Metadata = {
@@ -18,11 +19,33 @@ export const metadata: Metadata = {
     title: 'Shop All Heated Robes & Cozy Accessories UK | CozyCorobes',
     description:
       'Explore the complete CozyCorobes collection of premium electric heated robes, wearable heated blankets, and accessories.',
+    url: `${SITE_URL}/shop`,
     type: 'website',
+    images: [
+      {
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
+        width: 1200,
+        height: 630,
+        alt: 'Shop CozyCorobes Heated Loungewear UK',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Shop All Heated Robes & Cozy Accessories UK | CozyCorobes',
+    description:
+      'Explore the complete CozyCorobes collection of premium electric heated robes, wearable heated blankets, and accessories.',
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
 };
 
-export default function ShopPage() {
+export default async function ShopPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ q?: string }>;
+}) {
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const initialQuery = resolvedSearchParams?.q ?? '';
   const catalogSchema = getCatalogSchema(PRODUCTS);
 
   return (
@@ -50,7 +73,7 @@ export default function ShopPage() {
         </div>
 
         {/* Catalog */}
-        <ShopCatalog initialProducts={PRODUCTS} />
+        <ShopCatalog initialProducts={PRODUCTS} initialQuery={initialQuery} />
 
         {/* SEO Editorial & Internal Links Section */}
         <section className="mt-20 pt-12 border-t border-[#EAE3D9]">
