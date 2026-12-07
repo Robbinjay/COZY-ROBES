@@ -1,30 +1,16 @@
 import { MetadataRoute } from 'next';
+import { SITE_URL } from '@/lib/site-url';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.APP_URL || 'https://cozyrobe.co.uk';
-
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/order-confirmation', '/api/'],
-      },
-      {
-        userAgent: [
-          'Googlebot',
-          'Google-Extended',
-          'GoogleOther',
-          'Googlebot-Image',
-          'Bingbot',
-          'Applebot',
-          'Slurp',
-          'DuckDuckBot',
-        ],
-        allow: '/',
-        disallow: ['/admin', '/order-confirmation', '/api/'],
+        disallow: ['/api/'],
       },
     ],
-    sitemap: `${baseUrl}/sitemap.xml`,
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }
+

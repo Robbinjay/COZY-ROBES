@@ -1,6 +1,15 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ShoppingBag, ArrowRight, Search, Home } from 'lucide-react';
+
+export const metadata: Metadata = {
+  title: '404 - Page Not Found | CozyCorobes',
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export default function NotFound() {
   return (

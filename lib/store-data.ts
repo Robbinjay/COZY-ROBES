@@ -11,7 +11,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   },
   brand: {
     name: 'CozyCorobes',
-    domain: 'https://cozyrobe.co.uk',
+    domain: 'https://www.cozyrobe.co.uk',
     tagline: 'Warmth You Can Wear.',
     supportEmail: 'support@cozyrobe.co.uk',
     supportHours: 'Monday – Friday, 9:00 AM – 5:00 PM GMT',

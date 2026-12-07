@@ -5,6 +5,11 @@ import OrderConfirmationClient from '@/components/OrderConfirmationClient';
 export const metadata: Metadata = {
   title: 'Order Confirmed | CozyCorobes',
   description: 'Thank you for your order. View your CozyCorobes receipt and delivery details.',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 export default function OrderConfirmationPage() {

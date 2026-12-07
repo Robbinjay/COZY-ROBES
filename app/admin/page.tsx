@@ -6,6 +6,11 @@ import AdminDashboard from '@/components/AdminDashboard';
 export const metadata: Metadata = {
   title: 'Store Settings & Admin | CozyCorobes',
   description: 'Manage store configuration, announcement bars, shipping thresholds, and order status.',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 export default function AdminPage() {

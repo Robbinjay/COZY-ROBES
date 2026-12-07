@@ -9,6 +9,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: '/cart',
   },
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 export default function CartPage() {

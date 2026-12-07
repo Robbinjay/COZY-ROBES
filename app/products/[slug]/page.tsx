@@ -6,8 +6,18 @@ import ProductDetailClient from '@/components/ProductDetailClient';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import { getProductSchema, getBreadcrumbSchema } from '@/lib/seo';
 
+import { SITE_URL } from '@/lib/site-url';
+
 interface Props {
   params: Promise<{ slug: string }>;
+}
+
+function findProductBySlug(slug: string) {
+  return PRODUCTS.find(
+    (p) =>
+      p.slug === slug ||
+      ((slug === 'cozy-co-robe' || slug === 'the-everyday-cozy-robe') && p.slug === 'cozy-co-robes')
+  );
 }
 
 export async function generateStaticParams() {
@@ -15,12 +25,13 @@ export async function generateStaticParams() {
     slug: product.slug,
   }));
   params.push({ slug: 'cozy-co-robe' });
+  params.push({ slug: 'the-everyday-cozy-robe' });
   return params;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const product = PRODUCTS.find((p) => p.slug === slug || (slug === 'cozy-co-robe' && p.slug === 'cozy-co-robes'));
+  const product = findProductBySlug(slug);
 
   if (!product) {
     return {
@@ -28,7 +39,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
-  const appUrl = process.env.APP_URL || 'https://cozyrobe.co.uk';
   const metaTitle = `${product.name} | Heated Wearable Robe & Loungewear UK | CozyCorobes`;
   const metaDesc = product.description.slice(0, 155);
 
@@ -41,12 +51,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     openGraph: {
       title: metaTitle,
       description: metaDesc,
-      url: `${appUrl}/products/${product.slug}`,
+      url: `${SITE_URL}/products/${product.slug}`,
       images: [
         {
           url: product.images[0].startsWith('http')
             ? product.images[0]
-            : `${appUrl}${product.images[0]}`,
+            : `${SITE_URL}${product.images[0]}`,
           width: 1200,
           height: 900,
           alt: product.name,
@@ -58,7 +68,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
-  const product = PRODUCTS.find((p) => p.slug === slug || (slug === 'cozy-co-robe' && p.slug === 'cozy-co-robes'));
+  const product = findProductBySlug(slug);
 
   if (!product) {
     notFound();

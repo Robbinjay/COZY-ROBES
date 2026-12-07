@@ -169,8 +169,8 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/products/the-everyday-cozy-robe" className="hover:text-white transition-colors">
-                  Classic Robe (Non-Heated)
+                <Link href="/products/cozy-co-robes" className="hover:text-white transition-colors">
+                  Cozy Co. Heated Robe
                 </Link>
               </li>
             </ul>

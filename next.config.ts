@@ -45,6 +45,25 @@ const nextConfig = (phase: string): NextConfig => ({
     }
     return config;
   },
+  async redirects() {
+    return [
+      {
+        source: '/products/the-everyday-cozy-robe',
+        destination: '/products/cozy-co-robes',
+        permanent: true,
+      },
+      {
+        source: '/order-lookup',
+        destination: '/track-order',
+        permanent: true,
+      },
+      {
+        source: '/products/cozy-co-robe',
+        destination: '/products/cozy-co-robes',
+        permanent: true,
+      },
+    ];
+  },
 });
 
 export default nextConfig;

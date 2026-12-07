@@ -7,6 +7,11 @@ import { ArrowLeft, ShieldCheck, Coins } from 'lucide-react';
 export const metadata: Metadata = {
   title: 'Secure Checkout | CozyCorobes',
   description: 'Complete your CozyCorobes heated robe purchase with fast, 256-bit encrypted checkout.',
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
 };
 
 export default function CheckoutPage() {

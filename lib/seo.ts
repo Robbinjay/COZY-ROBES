@@ -1,6 +1,5 @@
 import { Product, BlogPost, FAQItem } from './types';
-
-const SITE_URL = process.env.APP_URL || 'https://cozyrobe.co.uk';
+import { SITE_URL } from './site-url';
 
 export function getOrganizationSchema() {
   return {

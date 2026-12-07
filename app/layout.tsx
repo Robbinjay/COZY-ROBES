@@ -8,11 +8,10 @@ import CartDrawer from '@/components/CartDrawer';
 import SearchModal from '@/components/SearchModal';
 import FloatingWhatsApp from '@/components/FloatingWhatsApp';
 import { getOrganizationSchema, getWebsiteSchema } from '@/lib/seo';
-
-const APP_URL = process.env.APP_URL || 'https://cozyrobe.co.uk';
+import { SITE_URL } from '@/lib/site-url';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(APP_URL),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'CozyCorobes UK – Warmth You Can Wear | Premium Heated Robes & Wearables',
     template: '%s | CozyCorobes',
@@ -43,11 +42,11 @@ export const metadata: Metadata = {
     title: 'CozyCorobes UK – Warmth You Can Wear | Premium Heated Robes',
     description:
       'Wrap yourself in everyday comfort with soft, cozy heated robes designed for slow mornings, chilly evenings, and everything in between.',
-    url: APP_URL,
+    url: SITE_URL,
     siteName: 'CozyCorobes',
     images: [
       {
-        url: `${APP_URL}/images/hero_heated_robe.jpg`,
+        url: `${SITE_URL}/images/hero_heated_robe.jpg`,
         width: 1200,
         height: 630,
         alt: 'CozyCorobes Premium Heated Robe',
@@ -61,7 +60,7 @@ export const metadata: Metadata = {
     title: 'CozyCorobes – Warmth You Can Wear',
     description:
       'Ultra-soft heated robes and wearable blankets designed for everyday home coziness and gentle radiant warmth.',
-    images: [`${APP_URL}/images/hero_heated_robe.jpg`],
+    images: [`${SITE_URL}/images/hero_heated_robe.jpg`],
   },
   robots: {
     index: true,
