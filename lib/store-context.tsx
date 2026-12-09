@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { CartItem, Product, StoreConfig, Order, CustomerUser, CustomerAddress } from './types';
 import { DEFAULT_STORE_CONFIG, PRODUCTS } from './store-data';
+import { trackAddToCart, trackPurchase, trackRemoveFromCart } from './analytics';
 
 interface StoreContextType {
   cart: CartItem[];
@@ -321,12 +322,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         },
       ];
     });
+    trackAddToCart({
+      productId: product.id,
+      name: product.name,
+      category: product.category,
+      price: product.price,
+      quantity,
+      variant: [color, size].filter(Boolean).join(' / ') || undefined,
+    });
     if (openDrawer) {
       setIsCartOpen(true);
     }
   };
 
   const removeFromCart = (itemId: string) => {
+    const removedItem = cart.find((item) => item.id === itemId);
+    if (removedItem) {
+      trackRemoveFromCart({
+        productId: removedItem.productId,
+        name: removedItem.name,
+        price: removedItem.price,
+        quantity: removedItem.quantity,
+        variant: [removedItem.color, removedItem.size].filter(Boolean).join(' / ') || undefined,
+      });
+    }
     setCart((prev) => prev.filter((item) => item.id !== itemId));
   };
 
@@ -379,6 +398,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const filtered = prev.filter((o) => o.id !== newId);
       return [newOrder, ...filtered];
     });
+    if (newOrder.orderFinalized !== false && newOrder.paymentStatus !== 'pending_payment') {
+      trackPurchase(newOrder);
+    }
     if (options?.clearCartAfter !== false) {
       clearCart();
     }
@@ -386,6 +408,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const finalizeLocalOrder = (orderId: string, txnId?: string) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (targetOrder) {
+      trackPurchase({
+        ...targetOrder,
+        paymentStatus: 'paid',
+        orderFinalized: true,
+        txnId: txnId || targetOrder.txnId,
+        status: 'Order Placed',
+      });
+    }
     setOrders((prev) =>
       prev.map((o) =>
         o.id === orderId

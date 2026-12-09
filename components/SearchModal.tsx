@@ -1,16 +1,26 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Search, X, ArrowRight, BookOpen, Layers, HelpCircle, Package } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
 import { PRODUCTS, COLLECTIONS, BLOG_POSTS, FAQ_ITEMS } from '@/lib/store-data';
 import { formatPrice } from '@/lib/utils';
+import { trackSearch } from '@/lib/analytics';
 
 export default function SearchModal() {
   const { isSearchOpen, closeSearch } = useStore();
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    const clean = query.trim();
+    if (clean.length < 2) return;
+    const timer = setTimeout(() => {
+      trackSearch(clean);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();

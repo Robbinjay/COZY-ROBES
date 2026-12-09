@@ -7,6 +7,7 @@ import Footer from '@/components/Footer';
 import CartDrawer from '@/components/CartDrawer';
 import SearchModal from '@/components/SearchModal';
 import FloatingWhatsApp from '@/components/FloatingWhatsApp';
+import GoogleAnalytics from '@/components/GoogleAnalytics';
 import { getOrganizationSchema, getWebsiteSchema } from '@/lib/seo';
 import { SITE_URL } from '@/lib/site-url';
 
@@ -93,6 +94,7 @@ export default function RootLayout({
         />
       </head>
       <body className="flex flex-col min-h-screen bg-[#FAF8F5] text-[#2B2623] antialiased selection:bg-[#EAE3D9] selection:text-[#2B2623]" suppressHydrationWarning>
+        <GoogleAnalytics />
         <StoreProvider>
           <AnnouncementBar />
           <Header />

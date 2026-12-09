@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -27,6 +27,7 @@ import { Product, ProductReview } from '@/lib/types';
 import { useStore } from '@/lib/store-context';
 import { formatPrice, getWhatsAppProductOrderUrl, WHATSAPP_PHONE_DISPLAY } from '@/lib/utils';
 import { PRODUCTS } from '@/lib/store-data';
+import { trackViewItem } from '@/lib/analytics';
 import ProductCard from './ProductCard';
 
 interface ProductDetailClientProps {
@@ -37,6 +38,10 @@ interface ProductDetailClientProps {
 export default function ProductDetailClient({ product, relatedProducts }: ProductDetailClientProps) {
   const router = useRouter();
   const { addToCart } = useStore();
+
+  useEffect(() => {
+    trackViewItem(product);
+  }, [product]);
 
   const [selectedImage, setSelectedImage] = useState(0);
   const [selectedColor, setSelectedColor] = useState(product.colors[0]?.name || '');
