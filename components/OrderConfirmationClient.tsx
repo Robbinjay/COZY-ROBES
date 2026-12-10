@@ -51,9 +51,11 @@ function ConfirmationContent() {
           <h1 className="text-3xl sm:text-4xl font-serif font-bold text-[#2B2623]">
             {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? 'Awaiting Crypto Confirmation' : 'Order Confirmed'}
           </h1>
-          <p className="text-sm text-[#736B63] max-w-sm mx-auto">
+          <p className="text-sm text-[#736B63] max-w-md mx-auto">
             {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? (
               <>Your order is saved as pending. A confirmation email will be sent to <span className="font-bold text-[#2B2623]">{order.email}</span> as soon as on-chain payment confirms.</>
+            ) : order.paymentStatus === 'pending_payment' && order.paymentMethod?.includes('Payment Link') ? (
+              <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span>. Our team will email you a secure credit / debit card payment link shortly to complete payment.</>
             ) : (
               <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span></>
             )}
@@ -113,7 +115,7 @@ function ConfirmationContent() {
                 <span>{order.shippingCost === 0 ? 'FREE' : formatPrice(order.shippingCost)}</span>
               </div>
               <div className="flex justify-between text-sm font-bold text-[#2B2623] pt-2 border-t border-[#EAE3D9]/50">
-                <span>Total Paid</span>
+                <span>{order.paymentStatus === 'pending_payment' ? 'Order Total' : 'Total Paid'}</span>
                 <span className="text-lg">{formatPrice(order.total)}</span>
               </div>
             </div>

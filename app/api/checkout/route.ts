@@ -32,17 +32,19 @@ export async function POST(req: Request) {
       );
     }
 
-    // Safeguard: Crypto and Card orders must NEVER send Zoho Mail before gateway verification
+    // Safeguard: Automated Crypto and Bachs gateway orders must NEVER send Zoho Mail before verification
     const methodLabel = String(paymentMethod?.label || '').toLowerCase();
     const methodType = String(paymentMethod?.type || '').toLowerCase();
+    const isManualPaymentLink = methodType === 'card_payment_link';
     const isDeferredGateway =
-      methodType === 'crypto' ||
-      methodType === 'bach_card' ||
-      methodType === 'card' ||
-      methodLabel.includes('crypto') ||
-      methodLabel.includes('payerurl') ||
-      methodLabel.includes('bach') ||
-      methodLabel.includes('card');
+      !isManualPaymentLink &&
+      (methodType === 'crypto' ||
+        methodType === 'bach_card' ||
+        methodType === 'card' ||
+        methodLabel.includes('crypto') ||
+        methodLabel.includes('payerurl') ||
+        methodLabel.includes('bach') ||
+        methodLabel.includes('card'));
 
     if (isDeferredGateway && paymentStatus !== 'paid') {
       return NextResponse.json({
@@ -117,6 +119,10 @@ export async function POST(req: Request) {
         html: `<h2>New Order Received!</h2>${customerHtml}`,
       });
 
+      const customerPaymentNote = isManualPaymentLink
+        ? `Our team will email your secure credit / debit card payment link to <strong>${safeEmail}</strong> shortly so you can complete payment for your order.`
+        : `Our team will contact you shortly with instructions to complete your payment via ${safePaymentLabel}.`;
+
       await transporter.sendMail({
         from: `"CozyCorobes" <${process.env.ZOHO_EMAIL}>`,
         to: cleanHeaderEmail,
@@ -124,7 +130,7 @@ export async function POST(req: Request) {
         html: `<h2>Thank you for your order!</h2>
                <p>Hi ${safeFirst}, we have received your order <strong>#${safeOrderId}</strong> and are getting it ready for shipment.</p>
                ${customerHtml}
-               <p>Our team will contact you shortly with instructions to complete your payment via ${safePaymentLabel}.</p>`,
+               <p>${customerPaymentNote}</p>`,
       });
     } else {
       console.log('Skipping email dispatch: Zoho credentials not found in environment.');

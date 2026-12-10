@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'bank_transfer' | 'crypto' | 'bach_card';
+type PaymentMethod = 'card_payment_link' | 'bank_transfer' | 'crypto' | 'bach_card';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
 
@@ -83,7 +83,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('crypto');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card_payment_link');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -514,11 +514,17 @@ function CheckoutContent() {
         return;
       }
 
-      // Bank Transfer order (standard immediate confirmation)
+      // Bank Transfer or Manual Card Payment Link order (immediate confirmation + email)
+      const isCardLinkOrder = paymentMethod === 'card_payment_link';
+      const paymentLabel = isCardLinkOrder
+        ? 'Credit / Debit Card (Payment Link via Email)'
+        : 'Bank Transfer';
+      const paymentType = isCardLinkOrder ? 'card_payment_link' : 'bank_transfer';
+
       const order = createOrder(
         {
           ...orderData,
-          paymentMethod: 'Bank Transfer',
+          paymentMethod: paymentLabel,
           paymentStatus: 'pending_payment',
           orderFinalized: true,
         },
@@ -535,7 +541,7 @@ function CheckoutContent() {
             country: 'United Kingdom',
           },
           shippingMethod: { label: order.shippingMethod },
-          paymentMethod: { type: 'bank_transfer', label: 'Bank Transfer' },
+          paymentMethod: { type: paymentType, label: paymentLabel },
           cart: order.items,
           cartSubtotal: order.subtotal,
           discount: order.discount,
@@ -1078,6 +1084,33 @@ function CheckoutContent() {
           </h2>
 
           <div className="space-y-4 mb-6">
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'card_payment_link'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'card_payment_link'}
+                  onChange={() => setPaymentMethod('card_payment_link')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Credit / Debit Card (Visa, Mastercard)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Payment link sent via email after order placement
+                  </p>
+                </div>
+              </div>
+              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
+            </label>
+
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
                 paymentMethod === 'crypto'
