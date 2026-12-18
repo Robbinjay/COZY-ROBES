@@ -16,7 +16,7 @@ export interface ServerOrder {
   orderNumber: string;
   txnId?: string;
   coinSlug?: string;
-  paymentMethod: 'crypto' | 'bank_transfer' | 'bach_card';
+  paymentMethod: 'crypto' | 'bank_transfer' | 'revolut';
   paymentStatus: 'pending_payment' | 'paid' | 'expired' | 'failed';
   orderFinalized: boolean;
   paidNotificationSent: boolean;

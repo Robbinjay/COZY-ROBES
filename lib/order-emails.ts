@@ -146,7 +146,7 @@ export async function sendConfirmedCardOrderEmails(
     },
   });
 
-  const gatewayName = paymentMeta?.gateway || 'Bachs';
+  const gatewayName = paymentMeta?.gateway || 'Porsa';
   const safeGateway = escapeHtml(gatewayName);
   const safeGatewayUpper = escapeHtml(gatewayName.toUpperCase());
   const safeOrderNumber = escapeHtml(order.orderNumber);

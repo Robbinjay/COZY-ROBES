@@ -54,8 +54,8 @@ function ConfirmationContent() {
           <p className="text-sm text-[#736B63] max-w-md mx-auto">
             {order.paymentStatus === 'pending_payment' && order.orderFinalized === false ? (
               <>Your order is saved as pending. A confirmation email will be sent to <span className="font-bold text-[#2B2623]">{order.email}</span> as soon as on-chain payment confirms.</>
-            ) : order.paymentStatus === 'pending_payment' && order.paymentMethod?.includes('Payment Link') ? (
-              <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span>. Our team will email you a secure credit / debit card payment link shortly to complete payment.</>
+            ) : order.paymentStatus === 'pending_payment' && order.paymentMethod?.toLowerCase().includes('paypal') ? (
+              <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span>. Our team will email you our PayPal payment details shortly to complete payment.</>
             ) : (
               <>A confirmation email has been sent to <span className="font-bold text-[#2B2623]">{order.email}</span></>
             )}

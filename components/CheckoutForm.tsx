@@ -22,10 +22,11 @@ import {
   Check,
   Clock,
   RefreshCw,
+  Wallet,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'card_payment_link' | 'bank_transfer' | 'crypto' | 'bach_card';
+type PaymentMethod = 'crypto' | 'bank_transfer' | 'revolut';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
 
@@ -42,7 +43,6 @@ interface CryptoSessionData {
 }
 
 const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
-const PENDING_BACH_ORDER_KEY = 'pending_bach_order';
 
 function CheckoutContent() {
   const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
@@ -50,25 +50,33 @@ function CheckoutContent() {
   const searchParams = useSearchParams();
   const hasTrackedCheckoutRef = useRef(false);
 
-  const paymentStatus = searchParams.get('payment_status');
-  const rawSessionId = searchParams.get('session_id') || searchParams.get('checkout_id') || '';
+  const rawPaymentStatus = (searchParams.get('payment_status') || searchParams.get('status') || '').toLowerCase();
+  const isSuccessReturn = ['success', 'paid', 'completed', 'succeeded'].includes(rawPaymentStatus);
+  const isCancelReturn = ['cancelled', 'canceled', 'failed'].includes(rawPaymentStatus);
+  const rawSessionId =
+    searchParams.get('session_id') ||
+    searchParams.get('checkout_id') ||
+    searchParams.get('payment_id') ||
+    searchParams.get('transaction_id') ||
+    '';
   const sessionId = rawSessionId && !rawSessionId.includes('{') && !rawSessionId.includes('}') ? rawSessionId.trim() : '';
-  const orderRefParam = searchParams.get('order_ref') || '';
+  const orderRefParam =
+    searchParams.get('order_ref') ||
+    searchParams.get('reference') ||
+    searchParams.get('order_id') ||
+    '';
 
   useEffect(() => {
-    if (!hasTrackedCheckoutRef.current && cart.length > 0 && paymentStatus !== 'success') {
+    if (!hasTrackedCheckoutRef.current && cart.length > 0 && !isSuccessReturn) {
       hasTrackedCheckoutRef.current = true;
       trackBeginCheckout(cart, cartSubtotal);
     }
-  }, [cart, cartSubtotal, paymentStatus]);
+  }, [cart, cartSubtotal, isSuccessReturn]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isVerifyingCard, setIsVerifyingCard] = useState(
-    Boolean(paymentStatus === 'success' && (sessionId || orderRefParam))
-  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(
-    paymentStatus === 'cancelled'
+    isCancelReturn
       ? 'Payment was cancelled. You may retry or select another payment method below.'
       : null
   );
@@ -83,7 +91,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card_payment_link');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -155,88 +163,7 @@ function CheckoutContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Handle return from Bachs card payment gateway
-  useEffect(() => {
-    if (paymentStatus === 'success' && (sessionId || orderRefParam)) {
-      const verifyBachOrder = async () => {
-        setIsVerifyingCard(true);
-        setCheckoutError(null);
-        try {
-          let orderData: any = null;
-          try {
-            const rawPending = sessionStorage.getItem(PENDING_BACH_ORDER_KEY);
-            if (rawPending) {
-              orderData = JSON.parse(rawPending);
-            }
-          } catch {
-            // fallback to server lookup via orderRefParam / sessionId
-          }
-
-          const resolvedCheckoutId = sessionId || orderData?.txnId || '';
-          const resolvedOrderRef = orderRefParam || orderData?.id || '';
-
-          const res = await fetch('/api/payments/bach/verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              checkoutId: resolvedCheckoutId,
-              orderRef: resolvedOrderRef,
-              orderData,
-            }),
-          });
-
-          const rawText = await res.text();
-          let data: any = null;
-          try {
-            data = rawText ? JSON.parse(rawText) : null;
-          } catch {
-            throw new Error(
-              res.ok
-                ? 'Unexpected verification response from payment server.'
-                : `Payment verification unavailable (HTTP ${res.status}). Please refresh to retry.`
-            );
-          }
-
-          if (!res.ok || !data?.verified) {
-            throw new Error(data?.error || data?.message || 'Card payment verification failed');
-          }
-
-          const verifiedOrderSource = orderData || data.order;
-          if (!verifiedOrderSource?.id) {
-            throw new Error('Verified order details could not be restored.');
-          }
-
-          const order = createOrder(
-            {
-              ...verifiedOrderSource,
-              paymentMethod: 'Credit / Debit Card (Bachs)',
-              paymentStatus: 'paid',
-              orderFinalized: true,
-              txnId: data.checkoutId || resolvedCheckoutId,
-            },
-            verifiedOrderSource.id
-          );
-          try {
-            sessionStorage.removeItem(PENDING_BACH_ORDER_KEY);
-          } catch {
-            // ignore
-          }
-
-          router.push(`/order-confirmation?orderId=${order.id}`);
-        } catch (err: any) {
-          console.error('Bachs Verification Error:', err);
-          setCancelMessage(err.message || 'Card payment verification failed.');
-          setIsVerifyingCard(false);
-          setIsSubmitting(false);
-        }
-      };
-
-      const timer = setTimeout(() => {
-        verifyBachOrder();
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [paymentStatus, sessionId, orderRefParam, createOrder, router]);
+  // Porsa card verification removed temporarily
 
   // Live 20-minute countdown timer derived from expires_at
   useEffect(() => {
@@ -377,78 +304,7 @@ function CheckoutContent() {
         total: total,
       };
 
-      if (paymentMethod === 'bach_card') {
-        const cardOrderData = {
-          ...orderData,
-          paymentMethod: 'Credit / Debit Card (Bachs)',
-        };
-        try {
-          sessionStorage.setItem(PENDING_BACH_ORDER_KEY, JSON.stringify(cardOrderData));
-        } catch {
-          // ignore
-        }
-
-        const sessionRes = await fetch('/api/payments/bach/create-session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            amount: total,
-            currency: 'GBP',
-            customer: {
-              name: `${formData.firstName} ${formData.lastName}`,
-              email: formData.email,
-              phone: formData.phone,
-            },
-            customerInfo: {
-              ...formData,
-              country: 'United Kingdom',
-            },
-            shippingMethod: { label: shippingLabel },
-            reference: orderId,
-            cart: orderData.items,
-            shippingCost,
-            discount: discountAmount,
-          }),
-        });
-
-        const rawSessionText = await sessionRes.text();
-        let sessionData: any = null;
-        try {
-          sessionData = rawSessionText ? JSON.parse(rawSessionText) : null;
-        } catch {
-          throw new Error(
-            sessionRes.ok
-              ? 'Received an unexpected response from the payment server. Please refresh and try again.'
-              : `Payment server is temporarily unavailable (HTTP ${sessionRes.status}). Please refresh the page and try again.`
-          );
-        }
-
-        if (!sessionRes.ok || !sessionData?.success || !sessionData?.checkoutUrl) {
-          throw new Error(
-            sessionData?.error || sessionData?.detail || 'Failed to initialize Bach checkout session'
-          );
-        }
-
-        const parsedUrl = new URL(sessionData.checkoutUrl);
-        if (parsedUrl.protocol !== 'https:') {
-          throw new Error('Invalid Bachs checkout URL protocol.');
-        }
-
-        try {
-          sessionStorage.setItem(
-            PENDING_BACH_ORDER_KEY,
-            JSON.stringify({
-              ...cardOrderData,
-              txnId: sessionData.checkoutId,
-            })
-          );
-        } catch {
-          // ignore
-        }
-
-        window.location.href = parsedUrl.toString();
-        return;
-      }
+      // Credit card (Porsa) temporarily removed
 
       if (paymentMethod === 'crypto') {
         const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
@@ -514,12 +370,12 @@ function CheckoutContent() {
         return;
       }
 
-      // Bank Transfer or Manual Card Payment Link order (immediate confirmation + email)
-      const isCardLinkOrder = paymentMethod === 'card_payment_link';
-      const paymentLabel = isCardLinkOrder
-        ? 'Credit / Debit Card (Payment Link via Email)'
-        : 'Bank Transfer';
-      const paymentType = isCardLinkOrder ? 'card_payment_link' : 'bank_transfer';
+      // Bank Transfer or Revolut order (immediate confirmation + email)
+      const paymentLabel =
+        paymentMethod === 'revolut'
+          ? 'Revolut'
+          : 'Bank Transfer';
+      const paymentType = paymentMethod;
 
       const order = createOrder(
         {
@@ -619,19 +475,7 @@ function CheckoutContent() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  if (isVerifyingCard) {
-    return (
-      <div className="max-w-md mx-auto py-28 text-center space-y-6">
-        <Loader2 className="w-16 h-16 animate-spin text-[#8C6A54] mx-auto" />
-        <div className="space-y-2">
-          <h2 className="text-2xl font-serif font-bold text-[#2B2623]">Verifying Card Payment...</h2>
-          <p className="text-sm text-[#736B63]">
-            Please wait while we confirm your card payment securely with Bachs.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // Card verification view removed temporarily
 
   // Native Inline Crypto Payment Terminal View (Zero External Redirects)
   if (cryptoSession) {
@@ -1084,65 +928,71 @@ function CheckoutContent() {
           </h2>
 
           <div className="space-y-4 mb-6">
-            <label
-              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
-                paymentMethod === 'card_payment_link'
-                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
-                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <input
-                  type="radio"
-                  className="accent-[#2B2623]"
-                  name="paymentMethod"
-                  checked={paymentMethod === 'card_payment_link'}
-                  onChange={() => setPaymentMethod('card_payment_link')}
-                />
-                <div>
-                  <p className="text-xs font-bold text-[#2B2623]">
-                    Credit / Debit Card (Visa, Mastercard)
-                  </p>
-                  <p className="text-[10px] text-[#736B63]">
-                    Payment link sent via email after order placement
-                  </p>
-                </div>
-              </div>
-              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
-            </label>
-
-            <label
-              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+            <div
+              className={`p-4 border rounded-sm transition-all ${
                 paymentMethod === 'crypto'
                   ? 'bg-[#FAF8F5] border-[#8C6A54]'
                   : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <input
-                  type="radio"
-                  className="accent-[#2B2623]"
-                  name="paymentMethod"
-                  checked={paymentMethod === 'crypto'}
-                  onChange={() => setPaymentMethod('crypto')}
-                />
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-bold text-[#2B2623]">
-                      Cryptocurrency (BTC, USDT, ETH, USDC)
+              <div className="flex items-center justify-between mb-3 cursor-pointer" onClick={() => setPaymentMethod('crypto')}>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="radio"
+                    className="accent-[#2B2623]"
+                    name="paymentMethod"
+                    checked={paymentMethod === 'crypto'}
+                    onChange={() => setPaymentMethod('crypto')}
+                  />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-bold text-[#2B2623]">
+                        Cryptocurrency Payment (BTC, USDT, ETH, USDC)
+                      </p>
+                      <span className="text-[9px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-[#B91C1C] to-[#166534] text-[#FEF3C7] px-2 py-0.5 rounded-sm border border-[#FBBF24]/60">
+                        🎄 15% OFF Christmas Special
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-[#3C6E47] font-semibold mt-0.5">
+                      Save {formatPrice(Math.round(cartSubtotal * 0.15 * 100) / 100)} automatically • Choose your preferred coin below
                     </p>
-                    <span className="text-[9px] font-extrabold uppercase tracking-wider bg-gradient-to-r from-[#B91C1C] to-[#166534] text-[#FEF3C7] px-2 py-0.5 rounded-sm border border-[#FBBF24]/60">
-                      🎄 15% OFF Christmas Special
-                    </span>
                   </div>
-                  <p className="text-[10px] text-[#3C6E47] font-semibold mt-0.5">
-                    Save {formatPrice(Math.round(cartSubtotal * 0.15 * 100) / 100)} (15% OFF)
-                    automatically • On-chain terminal inside checkout
-                  </p>
+                </div>
+                <Coins className="w-4 h-4 text-[#8C6A54]" />
+              </div>
+
+              {/* Coin selection buttons directly inside the crypto payment card */}
+              <div className="pt-3 border-t border-[#EAE3D9] space-y-2">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
+                  Select Coin to Send:
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'usdt-trc20', name: 'USDT (TRC20)' },
+                    { id: 'btc', name: 'Bitcoin (BTC)' },
+                    { id: 'eth', name: 'Ethereum (ETH)' },
+                    { id: 'usdc', name: 'USDC (ERC20)' },
+                  ].map((coin) => (
+                    <button
+                      key={coin.id}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPaymentMethod('crypto');
+                        setSelectedCoin(coin.id as CryptoCoin);
+                      }}
+                      className={`p-2.5 text-xs font-bold rounded-sm border transition-all cursor-pointer text-center ${
+                        paymentMethod === 'crypto' && selectedCoin === coin.id
+                          ? 'bg-[#2B2623] text-white border-[#2B2623]'
+                          : 'bg-white text-[#2B2623] border-[#D9D0C3] hover:border-[#8C6A54]'
+                      }`}
+                    >
+                      {coin.name}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <Coins className="w-4 h-4 text-[#8C6A54]" />
-            </label>
+            </div>
 
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
@@ -1162,42 +1012,38 @@ function CheckoutContent() {
                 <div>
                   <p className="text-xs font-bold text-[#2B2623]">Bank Transfer</p>
                   <p className="text-[10px] text-[#736B63]">
-                    Instructions sent after order placement
+                    Check email for payment instruction after placing order
                   </p>
                 </div>
               </div>
               <Landmark className="w-4 h-4 text-[#8C6A54]" />
             </label>
-          </div>
 
-          {paymentMethod === 'crypto' && (
-            <div className="bg-[#FAF5EE] p-4 rounded-sm border border-[#EAE3D9] mb-6 space-y-3">
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-[#736B63]">
-                Select Cryptocurrency Network
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: 'usdt-trc20', name: 'USDT (TRC20)' },
-                  { id: 'btc', name: 'Bitcoin (BTC)' },
-                  { id: 'eth', name: 'Ethereum (ETH)' },
-                  { id: 'usdc', name: 'USDC (ERC20)' },
-                ].map((coin) => (
-                  <button
-                    key={coin.id}
-                    type="button"
-                    onClick={() => setSelectedCoin(coin.id as CryptoCoin)}
-                    className={`p-2.5 text-xs font-bold rounded-sm border transition-all cursor-pointer text-center ${
-                      selectedCoin === coin.id
-                        ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                        : 'bg-white text-[#2B2623] border-[#D9D0C3] hover:border-[#8C6A54]'
-                    }`}
-                  >
-                    {coin.name}
-                  </button>
-                ))}
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'revolut'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'revolut'}
+                  onChange={() => setPaymentMethod('revolut')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">Revolut</p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Check email for payment instruction after placing order
+                  </p>
+                </div>
               </div>
-            </div>
-          )}
+              <Wallet className="w-4 h-4 text-[#8C6A54]" />
+            </label>
+          </div>
 
           <button
             type="submit"
@@ -1212,7 +1058,7 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                Place Order • {formatPrice(total)}
+                {`Place Order • ${formatPrice(total)}`}
               </>
             )}
           </button>

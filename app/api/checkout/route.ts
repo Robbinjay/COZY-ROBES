@@ -32,19 +32,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // Safeguard: Automated Crypto and Bachs gateway orders must NEVER send Zoho Mail before verification
+    // Safeguard: Automated Crypto gateway orders must NEVER send Zoho Mail before verification
     const methodLabel = String(paymentMethod?.label || '').toLowerCase();
     const methodType = String(paymentMethod?.type || '').toLowerCase();
-    const isManualPaymentLink = methodType === 'card_payment_link';
     const isDeferredGateway =
-      !isManualPaymentLink &&
-      (methodType === 'crypto' ||
-        methodType === 'bach_card' ||
-        methodType === 'card' ||
-        methodLabel.includes('crypto') ||
-        methodLabel.includes('payerurl') ||
-        methodLabel.includes('bach') ||
-        methodLabel.includes('card'));
+      methodType === 'crypto' ||
+      methodLabel.includes('crypto') ||
+      methodLabel.includes('payerurl');
 
     if (isDeferredGateway && paymentStatus !== 'paid') {
       return NextResponse.json({
@@ -119,9 +113,7 @@ export async function POST(req: Request) {
         html: `<h2>New Order Received!</h2>${customerHtml}`,
       });
 
-      const customerPaymentNote = isManualPaymentLink
-        ? `Our team will email your secure credit / debit card payment link to <strong>${safeEmail}</strong> shortly so you can complete payment for your order.`
-        : `Our team will contact you shortly with instructions to complete your payment via ${safePaymentLabel}.`;
+      const customerPaymentNote = `Our team will contact you shortly with instructions to complete your payment via ${safePaymentLabel}.`;
 
       await transporter.sendMail({
         from: `"CozyCorobes" <${process.env.ZOHO_EMAIL}>`,
