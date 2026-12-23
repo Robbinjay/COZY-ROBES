@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'crypto' | 'bank_transfer' | 'revolut';
+type PaymentMethod = 'porsa_card' | 'crypto' | 'bank_transfer';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
 
@@ -43,6 +43,7 @@ interface CryptoSessionData {
 }
 
 const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
+const PENDING_PORSA_ORDER_KEY = 'pending_porsa_order';
 
 function CheckoutContent() {
   const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
@@ -74,6 +75,9 @@ function CheckoutContent() {
   }, [cart, cartSubtotal, isSuccessReturn]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isVerifyingCard, setIsVerifyingCard] = useState(
+    Boolean(isSuccessReturn && (sessionId || orderRefParam))
+  );
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(
     isCancelReturn
@@ -91,7 +95,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('porsa_card');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -163,7 +167,88 @@ function CheckoutContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Porsa card verification removed temporarily
+  // Handle return from Porsa card payment gateway
+  useEffect(() => {
+    if (isSuccessReturn && (sessionId || orderRefParam)) {
+      const verifyPorsaOrder = async () => {
+        setIsVerifyingCard(true);
+        setCheckoutError(null);
+        try {
+          let orderData: any = null;
+          try {
+            const rawPending = sessionStorage.getItem(PENDING_PORSA_ORDER_KEY);
+            if (rawPending) {
+              orderData = JSON.parse(rawPending);
+            }
+          } catch {
+            // fallback to server lookup via orderRefParam / sessionId
+          }
+
+          const resolvedCheckoutId = sessionId || orderData?.txnId || '';
+          const resolvedOrderRef = orderRefParam || orderData?.id || '';
+
+          const res = await fetch('/api/payments/porsa/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              checkoutId: resolvedCheckoutId,
+              orderRef: resolvedOrderRef,
+              orderData,
+            }),
+          });
+
+          const rawText = await res.text();
+          let data: any = null;
+          try {
+            data = rawText ? JSON.parse(rawText) : null;
+          } catch {
+            throw new Error(
+              res.ok
+                ? 'Unexpected verification response from payment server.'
+                : `Payment verification unavailable (HTTP ${res.status}). Please refresh to retry.`
+            );
+          }
+
+          if (!res.ok || !data?.verified) {
+            throw new Error(data?.error || data?.message || 'Card payment verification failed');
+          }
+
+          const verifiedOrderSource = orderData || data.order;
+          if (!verifiedOrderSource?.id) {
+            throw new Error('Verified order details could not be restored.');
+          }
+
+          const order = createOrder(
+            {
+              ...verifiedOrderSource,
+              paymentMethod: 'Credit / Debit Card (Porsa)',
+              paymentStatus: 'paid',
+              orderFinalized: true,
+              txnId: data.checkoutId || resolvedCheckoutId,
+            },
+            verifiedOrderSource.id
+          );
+          try {
+            sessionStorage.removeItem(PENDING_PORSA_ORDER_KEY);
+          } catch {
+            // ignore
+          }
+
+          router.push(`/order-confirmation?orderId=${order.id}`);
+        } catch (err: any) {
+          console.error('Porsa Verification Error:', err);
+          setCancelMessage(err.message || 'Card payment verification failed.');
+          setIsVerifyingCard(false);
+          setIsSubmitting(false);
+        }
+      };
+
+      const timer = setTimeout(() => {
+        verifyPorsaOrder();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [isSuccessReturn, sessionId, orderRefParam, createOrder, router]);
 
   // Live 20-minute countdown timer derived from expires_at
   useEffect(() => {
@@ -304,8 +389,6 @@ function CheckoutContent() {
         total: total,
       };
 
-      // Credit card (Porsa) temporarily removed
-
       if (paymentMethod === 'crypto') {
         const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
           method: 'POST',
@@ -370,10 +453,10 @@ function CheckoutContent() {
         return;
       }
 
-      // Bank Transfer or Revolut order (immediate confirmation + email)
+      // Credit / Debit Card or Bank Transfer order (immediate confirmation + email)
       const paymentLabel =
-        paymentMethod === 'revolut'
-          ? 'Revolut'
+        paymentMethod === 'porsa_card'
+          ? 'Credit / Debit Card'
           : 'Bank Transfer';
       const paymentType = paymentMethod;
 
@@ -407,6 +490,7 @@ function CheckoutContent() {
       });
 
       router.push(`/order-confirmation?orderId=${order.id}`);
+
     } catch (err: any) {
       console.error('Order Submission Error:', err);
       setCheckoutError(
@@ -475,7 +559,19 @@ function CheckoutContent() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Card verification view removed temporarily
+  if (isVerifyingCard) {
+    return (
+      <div className="max-w-md mx-auto py-28 text-center space-y-6">
+        <Loader2 className="w-16 h-16 animate-spin text-[#8C6A54] mx-auto" />
+        <div className="space-y-2">
+          <h2 className="text-2xl font-serif font-bold text-[#2B2623]">Verifying Card Payment...</h2>
+          <p className="text-sm text-[#736B63]">
+            Please wait while we confirm your card payment securely with Porsa.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Native Inline Crypto Payment Terminal View (Zero External Redirects)
   if (cryptoSession) {
@@ -928,6 +1024,32 @@ function CheckoutContent() {
           </h2>
 
           <div className="space-y-4 mb-6">
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'porsa_card'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'porsa_card'}
+                  onChange={() => setPaymentMethod('porsa_card')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">
+                    Credit / Debit Card (Visa, Mastercard, AMEX)
+                  </p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Check email for payment instruction after placing order
+                  </p>
+                </div>
+              </div>
+              <CreditCard className="w-4 h-4 text-[#8C6A54]" />
+            </label>
             <div
               className={`p-4 border rounded-sm transition-all ${
                 paymentMethod === 'crypto'
@@ -1019,30 +1141,7 @@ function CheckoutContent() {
               <Landmark className="w-4 h-4 text-[#8C6A54]" />
             </label>
 
-            <label
-              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
-                paymentMethod === 'revolut'
-                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
-                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <input
-                  type="radio"
-                  className="accent-[#2B2623]"
-                  name="paymentMethod"
-                  checked={paymentMethod === 'revolut'}
-                  onChange={() => setPaymentMethod('revolut')}
-                />
-                <div>
-                  <p className="text-xs font-bold text-[#2B2623]">Revolut</p>
-                  <p className="text-[10px] text-[#736B63]">
-                    Check email for payment instruction after placing order
-                  </p>
-                </div>
-              </div>
-              <Wallet className="w-4 h-4 text-[#8C6A54]" />
-            </label>
+
           </div>
 
           <button
@@ -1058,7 +1157,9 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {`Place Order • ${formatPrice(total)}`}
+                {paymentMethod === 'porsa_card'
+                  ? `Proceed to Secure Card Payment • ${formatPrice(total)}`
+                  : `Place Order • ${formatPrice(total)}`}
               </>
             )}
           </button>
