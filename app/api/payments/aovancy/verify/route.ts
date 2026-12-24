@@ -1,5 +1,6 @@
+// app/api/payments/aovancy/verify/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyPorsaPayment } from '@/lib/porsa-payments';
+import { verifyAovancyPayment } from '@/lib/aovancy-payments';
 import { getServerOrder, finalizePaidOrder } from '@/lib/server-orders';
 import nodemailer from 'nodemailer';
 import { escapeHtml, sanitizeEmailHeader } from '@/lib/order-emails';
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const verification = await verifyPorsaPayment(checkoutId, orderRef);
+    const verification = await verifyAovancyPayment(checkoutId, orderRef);
     const resolvedOrderNum = verification.orderId || orderRef || orderData?.id;
 
     let serverOrder = resolvedOrderNum ? getServerOrder(resolvedOrderNum) : undefined;
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
       serverOrder = {
         orderNumber: orderData.id,
         txnId: checkoutId,
-        paymentMethod: 'porsa_card',
+        paymentMethod: 'aovancy_card',
         paymentStatus: 'pending_payment',
         orderFinalized: false,
         paidNotificationSent: false,
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
         <p><strong>Total Paid:</strong> &pound;${Number(finalOrderToUse.total).toFixed(2)}</p>
         
         <h3>Payment Method</h3>
-        <p>Credit / Debit Card (Porsa - Paid)</p>
+        <p>Credit / Debit Card (Aovancy - Paid)</p>
       `;
 
       const adminEmail = process.env.ADMIN_EMAIL || process.env.ZOHO_EMAIL;
@@ -158,13 +159,13 @@ export async function POST(req: NextRequest) {
         discount: finalOrderToUse.discount,
         shippingCost: finalOrderToUse.shippingCost,
         total: finalOrderToUse.total,
-        paymentMethod: 'Credit / Debit Card (Porsa)',
+        paymentMethod: 'Credit / Debit Card (Aovancy)',
         paymentStatus: 'paid',
         orderFinalized: true,
       },
     });
   } catch (error: any) {
-    console.error('Porsa Verification API Error:', error);
+    console.error('Aovancy Verification API Error:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Payment verification failed' },
       { status: 500 }

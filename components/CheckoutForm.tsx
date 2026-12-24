@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
-type PaymentMethod = 'porsa_card' | 'crypto' | 'bank_transfer';
+type PaymentMethod = 'aovancy_card' | 'crypto' | 'bank_transfer';
 type ShippingMethodType = 'standard' | 'express' | 'ultrafast' | 'international';
 type CryptoCoin = 'usdt-trc20' | 'btc' | 'eth' | 'usdc';
 
@@ -43,7 +43,7 @@ interface CryptoSessionData {
 }
 
 const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
-const PENDING_PORSA_ORDER_KEY = 'pending_porsa_order';
+const PENDING_AOVANCY_ORDER_KEY = 'pending_aovancy_order';
 
 function CheckoutContent() {
   const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
@@ -95,7 +95,7 @@ function CheckoutContent() {
     postcode: '',
   });
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('porsa_card');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('aovancy_card');
   const [shippingType, setShippingType] = useState<ShippingMethodType>('standard');
   const [selectedCoin, setSelectedCoin] = useState<CryptoCoin>('usdt-trc20');
 
@@ -167,16 +167,16 @@ function CheckoutContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Handle return from Porsa card payment gateway
+  // Handle return from Aovancy card payment gateway
   useEffect(() => {
     if (isSuccessReturn && (sessionId || orderRefParam)) {
-      const verifyPorsaOrder = async () => {
+      const verifyAovancyOrder = async () => {
         setIsVerifyingCard(true);
         setCheckoutError(null);
         try {
           let orderData: any = null;
           try {
-            const rawPending = sessionStorage.getItem(PENDING_PORSA_ORDER_KEY);
+            const rawPending = sessionStorage.getItem(PENDING_AOVANCY_ORDER_KEY);
             if (rawPending) {
               orderData = JSON.parse(rawPending);
             }
@@ -187,7 +187,7 @@ function CheckoutContent() {
           const resolvedCheckoutId = sessionId || orderData?.txnId || '';
           const resolvedOrderRef = orderRefParam || orderData?.id || '';
 
-          const res = await fetch('/api/payments/porsa/verify', {
+          const res = await fetch('/api/payments/aovancy/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -221,7 +221,7 @@ function CheckoutContent() {
           const order = createOrder(
             {
               ...verifiedOrderSource,
-              paymentMethod: 'Credit / Debit Card (Porsa)',
+              paymentMethod: 'Credit / Debit Card (Aovancy)',
               paymentStatus: 'paid',
               orderFinalized: true,
               txnId: data.checkoutId || resolvedCheckoutId,
@@ -229,14 +229,14 @@ function CheckoutContent() {
             verifiedOrderSource.id
           );
           try {
-            sessionStorage.removeItem(PENDING_PORSA_ORDER_KEY);
+            sessionStorage.removeItem(PENDING_AOVANCY_ORDER_KEY);
           } catch {
             // ignore
           }
 
           router.push(`/order-confirmation?orderId=${order.id}`);
         } catch (err: any) {
-          console.error('Porsa Verification Error:', err);
+          console.error('Aovancy Verification Error:', err);
           setCancelMessage(err.message || 'Card payment verification failed.');
           setIsVerifyingCard(false);
           setIsSubmitting(false);
@@ -244,7 +244,7 @@ function CheckoutContent() {
       };
 
       const timer = setTimeout(() => {
-        verifyPorsaOrder();
+        verifyAovancyOrder();
       }, 0);
       return () => clearTimeout(timer);
     }
@@ -389,6 +389,46 @@ function CheckoutContent() {
         total: total,
       };
 
+      if (paymentMethod === 'aovancy_card') {
+        const cardRes = await fetch('/api/payments/aovancy/create-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customer: {
+              name: `${formData.firstName} ${formData.lastName}`.trim() || 'Valued Customer',
+              email: formData.email,
+              phone: formData.phone,
+            },
+            customerInfo: formData,
+            shippingMethod: { label: shippingLabel },
+            reference: orderId,
+            cart,
+            discount: discountAmount,
+          }),
+        });
+
+        const cardData = await cardRes.json();
+        if (!cardRes.ok || !cardData.success || !cardData.checkoutUrl) {
+          throw new Error(cardData.error || 'Failed to initialize Aovancy card checkout session');
+        }
+
+        try {
+          sessionStorage.setItem(
+            PENDING_AOVANCY_ORDER_KEY,
+            JSON.stringify({
+              ...orderData,
+              txnId: cardData.checkoutId,
+              paymentMethod: 'aovancy_card',
+            })
+          );
+        } catch {
+          // ignore
+        }
+
+        window.location.href = cardData.checkoutUrl;
+        return;
+      }
+
       if (paymentMethod === 'crypto') {
         const cryptoRes = await fetch('/api/payments/payerurl/create-session', {
           method: 'POST',
@@ -454,10 +494,7 @@ function CheckoutContent() {
       }
 
       // Credit / Debit Card or Bank Transfer order (immediate confirmation + email)
-      const paymentLabel =
-        paymentMethod === 'porsa_card'
-          ? 'Credit / Debit Card'
-          : 'Bank Transfer';
+      const paymentLabel = 'Bank Transfer';
       const paymentType = paymentMethod;
 
       const order = createOrder(
@@ -1026,7 +1063,7 @@ function CheckoutContent() {
           <div className="space-y-4 mb-6">
             <label
               className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
-                paymentMethod === 'porsa_card'
+                paymentMethod === 'aovancy_card'
                   ? 'bg-[#FAF8F5] border-[#8C6A54]'
                   : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
               }`}
@@ -1036,8 +1073,8 @@ function CheckoutContent() {
                   type="radio"
                   className="accent-[#2B2623]"
                   name="paymentMethod"
-                  checked={paymentMethod === 'porsa_card'}
-                  onChange={() => setPaymentMethod('porsa_card')}
+                  checked={paymentMethod === 'aovancy_card'}
+                  onChange={() => setPaymentMethod('aovancy_card')}
                 />
                 <div>
                   <p className="text-xs font-bold text-[#2B2623]">
@@ -1157,7 +1194,7 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {paymentMethod === 'porsa_card'
+                {paymentMethod === 'aovancy_card'
                   ? `Proceed to Secure Card Payment • ${formatPrice(total)}`
                   : `Place Order • ${formatPrice(total)}`}
               </>

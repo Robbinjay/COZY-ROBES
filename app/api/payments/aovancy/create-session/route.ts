@@ -1,5 +1,6 @@
+// app/api/payments/aovancy/create-session/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { createPorsaCheckoutSession, PorsaGatewayError } from '@/lib/porsa-payments';
+import { createAovancyCheckoutSession, AovancyGatewayError } from '@/lib/aovancy-payments';
 import { getServerOrder, savePendingServerOrder } from '@/lib/server-orders';
 import { PRODUCTS, DEFAULT_STORE_CONFIG } from '@/lib/store-data';
 
@@ -138,10 +139,10 @@ export async function POST(req: NextRequest) {
     const phone = String(customer?.phone || customerInfo?.phone || '+447402233804').trim();
 
     const baseUrl = resolveBaseUrl(req);
-    const successUrl = `${baseUrl}/checkout?payment_status=success&provider=porsa&session_id={checkout_id}&order_ref=${encodeURIComponent(orderNumber)}`;
-    const cancelUrl = `${baseUrl}/checkout?payment_status=cancelled&provider=porsa&order_ref=${encodeURIComponent(orderNumber)}`;
+    const successUrl = `${baseUrl}/checkout?payment_status=success&provider=aovancy&session_id={checkout_id}&order_ref=${encodeURIComponent(orderNumber)}`;
+    const cancelUrl = `${baseUrl}/checkout?payment_status=cancelled&provider=aovancy&order_ref=${encodeURIComponent(orderNumber)}`;
 
-    const sessionResult = await createPorsaCheckoutSession({
+    const sessionResult = await createAovancyCheckoutSession({
       amount: totalGbp,
       currency: 'GBP',
       customer: {
@@ -163,7 +164,7 @@ export async function POST(req: NextRequest) {
     savePendingServerOrder({
       orderNumber,
       txnId: sessionResult.checkoutId,
-      paymentMethod: 'porsa_card',
+      paymentMethod: 'aovancy_card',
       paymentStatus: 'pending_payment',
       orderFinalized: false,
       paidNotificationSent: false,
@@ -199,11 +200,11 @@ export async function POST(req: NextRequest) {
       convertedCurrency: sessionResult.convertedCurrency,
     });
   } catch (error: unknown) {
-    if (error instanceof PorsaGatewayError) {
+    if (error instanceof AovancyGatewayError) {
       if (error.status >= 500) {
-        console.error(`Porsa Create Session Error [${error.code}]:`, error.message);
+        console.error(`Aovancy Create Session Error [${error.code}]:`, error.message);
       } else {
-        console.warn(`Porsa Create Session Notice [${error.code}]:`, error.message);
+        console.warn(`Aovancy Create Session Notice [${error.code}]:`, error.message);
       }
       return NextResponse.json(
         { success: false, code: error.code, error: error.message },
@@ -211,11 +212,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const message = error instanceof Error ? error.message : 'Failed to create Porsa checkout session';
-    console.error('Porsa Create Session API Error:', error);
+    const message = error instanceof Error ? error.message : 'Failed to create Aovancy checkout session';
+    console.error('Aovancy Create Session API Error:', error);
     return NextResponse.json(
-        { success: false, error: message },
-        { status: 500 }
+      { success: false, error: message },
+      { status: 500 }
     );
   }
 }
