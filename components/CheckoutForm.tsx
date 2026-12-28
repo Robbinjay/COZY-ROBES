@@ -43,7 +43,6 @@ interface CryptoSessionData {
 }
 
 const CRYPTO_SESSION_STORAGE_KEY = 'pending_crypto_session';
-// Card works like bank transfer (direct order placement)
 
 function CheckoutContent() {
   const { cart, cartSubtotal, createOrder, finalizeLocalOrder } = useStore();
@@ -75,9 +74,7 @@ function CheckoutContent() {
   }, [cart, cartSubtotal, isSuccessReturn]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isVerifyingCard, setIsVerifyingCard] = useState(
-    Boolean(isSuccessReturn && (sessionId || orderRefParam))
-  );
+  const [isVerifyingCard] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [cancelMessage, setCancelMessage] = useState<string | null>(
     isCancelReturn
@@ -307,6 +304,8 @@ function CheckoutContent() {
         tax: 0,
         total: total,
       };
+
+
 
 
 
@@ -1078,9 +1077,7 @@ function CheckoutContent() {
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5" />
-                {paymentMethod === 'card'
-                  ? `Place Order • ${formatPrice(total)}`
-                  : `Place Order • ${formatPrice(total)}`}
+                Place Order • {formatPrice(total)}
               </>
             )}
           </button>

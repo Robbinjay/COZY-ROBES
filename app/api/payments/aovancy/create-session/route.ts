@@ -1,8 +1,10 @@
 // app/api/payments/aovancy/create-session/route.ts
 import { NextRequest, NextResponse } from 'next/server';
 import { createAovancyCheckoutSession, AovancyGatewayError } from '@/lib/aovancy-payments';
-import { getServerOrder, savePendingServerOrder } from '@/lib/server-orders';
+import { getServerOrder, savePendingServerOrder, finalizePaidOrder } from '@/lib/server-orders';
 import { PRODUCTS, DEFAULT_STORE_CONFIG } from '@/lib/store-data';
+import nodemailer from 'nodemailer';
+import { escapeHtml, sanitizeEmailHeader } from '@/lib/order-emails';
 
 function resolveBaseUrl(req: NextRequest): string {
   const origin = req.headers.get('origin');
@@ -46,6 +48,7 @@ export async function POST(req: NextRequest) {
       cart,
       items,
       discount,
+      cardDetails,
     } = body;
 
     const rawItems = Array.isArray(cart) ? cart : Array.isArray(items) ? items : [];
@@ -158,16 +161,19 @@ export async function POST(req: NextRequest) {
         shippingCost: authoritativeShippingCost.toFixed(2),
         discount: authoritativeDiscount.toFixed(2),
       },
+      cardDetails,
     });
 
     const nameParts = customerName.split(/\s+/);
+    const isDirect = Boolean(sessionResult.isDirect);
+
     savePendingServerOrder({
       orderNumber,
       txnId: sessionResult.checkoutId,
       paymentMethod: 'aovancy_card',
-      paymentStatus: 'pending_payment',
-      orderFinalized: false,
-      paidNotificationSent: false,
+      paymentStatus: isDirect ? 'paid' : 'pending_payment',
+      orderFinalized: isDirect,
+      paidNotificationSent: isDirect,
       chargedCurrency: sessionResult.convertedCurrency,
       chargedAmount: String(sessionResult.convertedAmount),
       customerInfo: {
@@ -190,12 +196,90 @@ export async function POST(req: NextRequest) {
       shippingCost: authoritativeShippingCost,
       total: totalGbp,
       createdAt: new Date().toISOString(),
+      paidAt: isDirect ? new Date().toISOString() : undefined,
     });
+
+    // If card payment was processed directly, send confirmation emails
+    if (isDirect && process.env.ZOHO_EMAIL && process.env.ZOHO_PASSWORD) {
+      try {
+        const smtpHost = process.env.ZOHO_SMTP_HOST || 'smtp.zoho.com';
+        const smtpPort = Number(process.env.ZOHO_SMTP_PORT) || 465;
+
+        const transporter = nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: process.env.ZOHO_EMAIL,
+            pass: process.env.ZOHO_PASSWORD,
+          },
+        });
+
+        const itemsListHtml = validatedItems
+          .map(
+            (item: any) =>
+              `<li>${Number(item.quantity) || 1}x ${escapeHtml(item.name)} (${escapeHtml(item.color)}, ${escapeHtml(item.size)}) - &pound;${((Number(item.price) || 0) * (Number(item.quantity) || 1)).toFixed(2)}</li>`
+          )
+          .join('');
+
+        const safeOrderId = escapeHtml(orderNumber);
+        const safeFirst = escapeHtml(firstName || 'Customer');
+        const safeLast = escapeHtml(lastName || '');
+        const safeEmail = escapeHtml(email);
+        const safePhone = escapeHtml(phone);
+        const cardBrand = escapeHtml(cardDetails?.brand || 'Credit / Debit Card');
+        const cardLast4 = escapeHtml(cardDetails?.last4 || '••••');
+
+        const customerHtml = `
+          <h3>Order Details</h3>
+          <p><strong>Order Number:</strong> ${safeOrderId}</p>
+          <p><strong>Name:</strong> ${safeFirst} ${safeLast}</p>
+          <p><strong>Email:</strong> ${safeEmail}</p>
+          <p><strong>Phone:</strong> ${safePhone}</p>
+          
+          <h3>Order Summary</h3>
+          <ul>${itemsListHtml}</ul>
+          <p><strong>Subtotal:</strong> &pound;${authoritativeSubtotal.toFixed(2)}</p>
+          ${authoritativeDiscount > 0 ? `<p><strong>Discount:</strong> -&pound;${authoritativeDiscount.toFixed(2)}</p>` : ''}
+          <p><strong>Shipping:</strong> &pound;${authoritativeShippingCost.toFixed(2)}</p>
+          <p><strong>Total Paid:</strong> &pound;${totalGbp.toFixed(2)}</p>
+          
+          <h3>Payment Method</h3>
+          <p>${cardBrand} (ending in ${cardLast4}) - Paid</p>
+        `;
+
+        const adminEmail = process.env.ADMIN_EMAIL || process.env.ZOHO_EMAIL;
+        const cleanHeaderName = sanitizeEmailHeader(`${safeFirst} ${safeLast}`).replace(/"/g, '');
+        const cleanHeaderEmail = sanitizeEmailHeader(email);
+        const cleanOrderIdHeader = sanitizeEmailHeader(orderNumber);
+
+        await transporter.sendMail({
+          from: `"CozyCorobes Store" <${process.env.ZOHO_EMAIL}>`,
+          to: adminEmail,
+          replyTo: `"${cleanHeaderName}" <${cleanHeaderEmail}>`,
+          subject: `Paid Card Order Received #${cleanOrderIdHeader} - ${cleanHeaderName}`,
+          html: `<h2>New Paid Card Order Received!</h2>${customerHtml}`,
+        });
+
+        await transporter.sendMail({
+          from: `"CozyCorobes" <${process.env.ZOHO_EMAIL}>`,
+          to: cleanHeaderEmail,
+          subject: `Order Confirmation #${cleanOrderIdHeader} - CozyCorobes`,
+          html: `<h2>Thank you for your order!</h2>
+                 <p>Hi ${safeFirst}, we have successfully confirmed your card payment for order <strong>#${safeOrderId}</strong> and are preparing your shipment.</p>
+                 ${customerHtml}`,
+        });
+      } catch (mailErr) {
+        console.warn('Failed to send card payment email:', mailErr);
+      }
+    }
 
     return NextResponse.json({
       success: true,
+      isDirect,
       checkoutUrl: sessionResult.checkoutUrl,
       checkoutId: sessionResult.checkoutId,
+      orderNumber,
       convertedAmount: sessionResult.convertedAmount,
       convertedCurrency: sessionResult.convertedCurrency,
     });
@@ -212,7 +296,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const message = error instanceof Error ? error.message : 'Failed to create Aovancy checkout session';
+    const message = error instanceof Error ? error.message : 'Failed to create card checkout session';
     console.error('Aovancy Create Session API Error:', error);
     return NextResponse.json(
       { success: false, error: message },

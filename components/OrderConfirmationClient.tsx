@@ -61,6 +61,18 @@ function ConfirmationContent() {
             )}
           </p>
         </div>
+
+        {(order.paymentMethod?.toLowerCase().includes('card') || order.paymentMethod?.toLowerCase().includes('credit')) && (
+          <div className="bg-amber-50 border border-amber-200 rounded-sm p-5 text-center space-y-2 max-w-xl mx-auto">
+            <div className="flex items-center justify-center gap-2 text-amber-800 font-bold text-xs uppercase tracking-wider">
+              <CreditCard className="w-4 h-4" />
+              <span>Card Payment Link Pending</span>
+            </div>
+            <p className="text-xs text-amber-900 leading-relaxed font-medium">
+              Check your email regularly. We will email you the credit card payment link to complete payment for your order. Thank you.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
