@@ -970,6 +970,31 @@ function CheckoutContent() {
               </div>
               <CreditCard className="w-4 h-4 text-[#8C6A54]" />
             </label>
+            <label
+              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
+                paymentMethod === 'bank_transfer'
+                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
+                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  type="radio"
+                  className="accent-[#2B2623]"
+                  name="paymentMethod"
+                  checked={paymentMethod === 'bank_transfer'}
+                  onChange={() => setPaymentMethod('bank_transfer')}
+                />
+                <div>
+                  <p className="text-xs font-bold text-[#2B2623]">Bank Transfer</p>
+                  <p className="text-[10px] text-[#736B63]">
+                    Check email for payment instruction after placing order
+                  </p>
+                </div>
+              </div>
+              <Landmark className="w-4 h-4 text-[#8C6A54]" />
+            </label>
+
             <div
               className={`p-4 border rounded-sm transition-all ${
                 paymentMethod === 'crypto'
@@ -1035,31 +1060,6 @@ function CheckoutContent() {
                 </div>
               </div>
             </div>
-
-            <label
-              className={`flex items-center justify-between p-4 border rounded-sm cursor-pointer transition-all ${
-                paymentMethod === 'bank_transfer'
-                  ? 'bg-[#FAF8F5] border-[#8C6A54]'
-                  : 'bg-white border-[#EAE3D9] hover:border-[#D9D0C3]'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <input
-                  type="radio"
-                  className="accent-[#2B2623]"
-                  name="paymentMethod"
-                  checked={paymentMethod === 'bank_transfer'}
-                  onChange={() => setPaymentMethod('bank_transfer')}
-                />
-                <div>
-                  <p className="text-xs font-bold text-[#2B2623]">Bank Transfer</p>
-                  <p className="text-[10px] text-[#736B63]">
-                    Check email for payment instruction after placing order
-                  </p>
-                </div>
-              </div>
-              <Landmark className="w-4 h-4 text-[#8C6A54]" />
-            </label>
 
 
           </div>
